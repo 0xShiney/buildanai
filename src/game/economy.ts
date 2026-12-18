@@ -1,0 +1,268 @@
+import { BALANCE } from "../data/balance";
+import { getCity } from "../data/cities";
+import { getGpuTier } from "../data/gpus";
+import { PLANS, PLAN_ECONOMY, getPlan } from "../data/plans";
+import { EPSILON } from "./rng";
+import { getFreeServingModel, getLiveModel } from "./serving";
+import type { GameState, PlanId } from "./types";
+
+export interface PlanLine {
+  id: PlanId;
+  users: number;
+  dailyRevenue: number;
+  computeDemand: number;
+  computeShare: number;
+  dailyComputeCost: number;
+  margin: number;
+}
+
+export interface PlanEconomy {
+  lines: Record<PlanId, PlanLine>;
+  totalRevenue: number;
+  totalComputeCost: number;
+  totalMargin: number;
+  totalDemand: number;
+  flagshipScore: number;
+  flagshipWeight: number;
+  freeServingWeight: number;
+  /** Free-plan share of today's compute cost. */
+  servingCost: number;
+  /** What the Free plan would cost if it used the flagship instead. */
+  flagshipServingCost: number;
+  servingCostRatio: number;
+  flagshipServingCostRatio: number;
+  freeGrowthFactor: number;
+  proUnlocked: boolean;
+  apiUnlocked: boolean;
+}
+
+export function getPlanUsers(state: GameState, plan: PlanId): number {
+  switch (plan) {
+    case "free":
+      return state.users;
+    case "plus":
+      return state.plans.plusUsers;
+    case "pro":
+      return state.plans.proUsers;
+    case "api":
+      return state.plans.apiCustomers;
+  }
+}
+
+/** Daily equivalent of a monthly churn rate. */
+export function monthlyToDailyChurn(monthly: number): number {
+  return 1 - Math.pow(1 - monthly, 1 / PLAN_ECONOMY.daysPerMonth);
+}
+
+/** planUsers ∝ (refPrice / price)^1.5 */
+export function getPriceElasticity(price: number, refPrice: number): number {
+  if (price <= EPSILON) return Number.POSITIVE_INFINITY;
+  return Math.pow(refPrice / price, PLAN_ECONOMY.priceElasticity);
+}
+
+/** Free message limit: default 20 gives 1.0×, lower limits slow growth. */
+export function getFreeGrowthFactor(state: GameState): number {
+  return state.plans.freeLimit / PLAN_ECONOMY.freeLimitRef;
+}
+
+export function isPlusUnlocked(state: GameState): boolean {
+  return state.plansUnlocked;
+}
+
+export function isProUnlocked(state: GameState): boolean {
+  const peak = Math.max(state.stats.peakUsers, state.users);
+  return peak + EPSILON >= PLAN_ECONOMY.proUnlockUsers;
+}
+
+export function isApiUnlocked(
+  state: GameState,
+  flagshipScore = getLiveModel(state)?.score ?? 0,
+): boolean {
+  const { minScore, minHype } = PLAN_ECONOMY.api;
+  return (
+    flagshipScore + EPSILON >= minScore &&
+    (state.hype + EPSILON >= minHype || state.stats.apiUnlocked)
+  );
+}
+
+/** Pricing panel unlock: Plus users, Pro users, or an API-capable model. */
+export function isPricingUnlocked(state: GameState): boolean {
+  if (state.plansUnlocked || isProUnlocked(state)) return true;
+  const flagshipScore = getLiveModel(state)?.score ?? 0;
+  const { minScore, minHype } = PLAN_ECONOMY.api;
+  return flagshipScore + EPSILON >= minScore && state.hype + EPSILON >= minHype;
+}
+
+function getFixedDailyCost(state: GameState): number {
+  const city = getCity(state.company.cityId);
+  const kw = state.rack.gpus.reduce(
+    (sum, gpu) => (gpu.enabled ? sum + getGpuTier(gpu.tier).kw : sum),
+    0,
+  );
+  return city.rent + kw * 24 * city.tariff;
+}
+
+/** Daily customer targets for each paid plan at current prices and hype. */
+export function getPlanTargets(
+  state: GameState,
+  flagshipScore = getLiveModel(state)?.score ?? 0,
+): { plus: number; pro: number; api: number } {
+  const plusDef = getPlan("plus");
+  const proDef = getPlan("pro");
+  const maxShare = PLAN_ECONOMY.maxPaidShareOfFree;
+  const free = Math.max(0, state.users);
+
+  let plus = 0;
+  if (isPlusUnlocked(state)) {
+    const elasticity = getPriceElasticity(
+      state.plans.plusPrice,
+      plusDef.defaultPrice,
+    );
+    plus = Math.min(free * PLAN_ECONOMY.plusShare * elasticity, free * maxShare);
+  }
+
+  let pro = 0;
+  if (
+    isProUnlocked(state) &&
+    flagshipScore + EPSILON >= PLAN_ECONOMY.proMinFlagshipScore
+  ) {
+    const elasticity = getPriceElasticity(
+      state.plans.proPrice,
+      proDef.defaultPrice,
+    );
+    pro = Math.min(free * PLAN_ECONOMY.proShare * elasticity, free * maxShare);
+  }
+
+  let api = 0;
+  if (isApiUnlocked(state, flagshipScore)) {
+    const { baseCustomers, perHype, perScore } = PLAN_ECONOMY.api;
+    const raw = baseCustomers + state.hype * perHype + flagshipScore * perScore;
+    api = Math.min(raw, Math.max(baseCustomers, free));
+  }
+
+  return { plus, pro, api };
+}
+
+/**
+ * Daily revenue, compute demand, and margin for every plan. Compute cost is
+ * real cash: demand × compute rate, plus today's fixed rack cost allocated by
+ * each plan's share of inference demand.
+ */
+export function getPlanEconomy(state: GameState): PlanEconomy {
+  const flagship = getLiveModel(state);
+  const freeServing = getFreeServingModel(state);
+  const flagshipWeight = flagship?.inferenceWeight ?? 0;
+  const freeServingWeight = freeServing?.inferenceWeight ?? 0;
+  const flagshipScore = flagship?.score ?? 0;
+  const divisor = BALANCE.demand.usersDivisor;
+  const growthFactor = getFreeGrowthFactor(state);
+  const plusDef = getPlan("plus");
+  const proDef = getPlan("pro");
+
+  const freeDemand =
+    (state.users * freeServingWeight * growthFactor) / divisor;
+  const plusDemand = flagship
+    ? (state.plans.plusUsers *
+        plusDef.computeWeight *
+        (state.plans.plusLimit / plusDef.defaultLimit) *
+        flagshipWeight) /
+      divisor
+    : 0;
+  const proModelWeight = state.plans.proFlagship
+    ? flagshipWeight
+    : freeServingWeight;
+  const proDemand = flagship
+    ? (state.plans.proUsers *
+        proDef.computeWeight *
+        (state.plans.proLimit / proDef.defaultLimit) *
+        proModelWeight) /
+      divisor
+    : 0;
+  const apiDemand = flagship
+    ? (state.plans.apiCustomers * flagshipWeight) / divisor
+    : 0;
+
+  const totalDemand = freeDemand + plusDemand + proDemand + apiDemand;
+  const fixedCost = getFixedDailyCost(state);
+  const rate = PLAN_ECONOMY.computeCostPerUnitPerDay;
+  const variableCost = totalDemand * rate;
+  const totalComputeCost = fixedCost + variableCost;
+
+  const { inputTokensPerDay, outputTokensPerDay } = PLAN_ECONOMY.api;
+  const revenues: Record<PlanId, number> = {
+    free: 0,
+    plus:
+      (state.plans.plusUsers * state.plans.plusPrice) /
+      PLAN_ECONOMY.daysPerMonth,
+    pro:
+      (state.plans.proUsers * state.plans.proPrice) / PLAN_ECONOMY.daysPerMonth,
+    api:
+      (state.plans.apiCustomers *
+        (inputTokensPerDay * state.plans.apiInputPrice +
+          outputTokensPerDay * state.plans.apiOutputPrice)) /
+      1_000_000,
+  };
+
+  const demands: Record<PlanId, number> = {
+    free: freeDemand,
+    plus: plusDemand,
+    pro: proDemand,
+    api: apiDemand,
+  };
+
+  const lines = {} as Record<PlanId, PlanLine>;
+  let totalRevenue = 0;
+  for (const plan of PLANS) {
+    const demand = demands[plan.id];
+    const share = totalDemand > EPSILON ? demand / totalDemand : 0;
+    const fixedShare =
+      totalDemand > EPSILON
+        ? fixedCost * share
+        : plan.id === "free"
+          ? fixedCost
+          : 0;
+    const cost = demand * rate + fixedShare;
+    const revenue = revenues[plan.id];
+    totalRevenue += revenue;
+    lines[plan.id] = {
+      id: plan.id,
+      users: getPlanUsers(state, plan.id),
+      dailyRevenue: revenue,
+      computeDemand: demand,
+      computeShare: share,
+      dailyComputeCost: cost,
+      margin: revenue - cost,
+    };
+  }
+
+  // "Before" serving cost: same state, but Free served by the flagship.
+  const freeFlagshipDemand =
+    (state.users * flagshipWeight * growthFactor) / divisor;
+  const flagshipTotalDemand =
+    totalDemand - freeDemand + freeFlagshipDemand;
+  const flagshipServingCost =
+    flagshipTotalDemand > EPSILON
+      ? freeFlagshipDemand * rate +
+        fixedCost * (freeFlagshipDemand / flagshipTotalDemand)
+      : fixedCost;
+
+  const servingCost = lines.free.dailyComputeCost;
+  return {
+    lines,
+    totalRevenue,
+    totalComputeCost,
+    totalMargin: totalRevenue - totalComputeCost,
+    totalDemand,
+    flagshipScore,
+    flagshipWeight,
+    freeServingWeight,
+    servingCost,
+    flagshipServingCost,
+    servingCostRatio: totalRevenue > EPSILON ? servingCost / totalRevenue : 0,
+    flagshipServingCostRatio:
+      totalRevenue > EPSILON ? flagshipServingCost / totalRevenue : 0,
+    freeGrowthFactor: growthFactor,
+    proUnlocked: isProUnlocked(state),
+    apiUnlocked: isApiUnlocked(state, flagshipScore),
+  };
+}
