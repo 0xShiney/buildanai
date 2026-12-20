@@ -1,10 +1,16 @@
 import { BALANCE } from "../data/balance";
+import { CLOUD_RENTAL, FLYWHEEL } from "../data/m3";
 import { PLAN_ECONOMY } from "../data/plans";
+import { REGION_ECONOMY } from "../data/regions";
+import { STAFF_ECONOMY } from "../data/staff";
 import { TUTORIAL_STEPS, getTutorialStep } from "../data/tutorial";
+import { isBusinessUnlocked } from "./business";
 import { getMetrics } from "./derived";
 import { getPlanEconomy } from "./economy";
+import { getFlywheelBonus } from "./flywheel";
 import { EPSILON } from "./rng";
 import { getLiveModel } from "./serving";
+import { getHiringPayrollReference } from "./staff";
 import type { GameState, TutorialStepId } from "./types";
 
 /** Persistent problem tips clear themselves once the problem is fixed. */
@@ -62,6 +68,49 @@ function onceTriggerMet(state: GameState, step: TutorialStepId): boolean {
           BALANCE.distillation.tutorialServingCostRatio + EPSILON
       );
     }
+    case "hire": {
+      // Wait until the first release so this tip does not interrupt onboarding.
+      if (state.stats.releases <= 0) return false;
+      if (state.staff.length >= STAFF_ECONOMY.teamCap) return false;
+      const payroll = getHiringPayrollReference(state);
+      return (
+        payroll > EPSILON &&
+        state.cash + EPSILON >= payroll * STAFF_ECONOMY.tutorialPayrollDays
+      );
+    }
+    case "incident":
+      return state.stats.incidents > 0;
+    case "flywheel":
+      return getFlywheelBonus(state) + EPSILON >= FLYWHEEL.tutorialBonus;
+    case "cloud":
+      return state.rackUtilStreak >= CLOUD_RENTAL.tutorialDays;
+    case "region":
+      return state.regionRedStreak >= REGION_ECONOMY.tutorialRedDays;
+    case "rival":
+      return state.stats.rivalPassedPlayer;
+    case "poach":
+      return state.stats.poachAttempts > 0;
+    case "business":
+      return isBusinessUnlocked(state) && state.users + EPSILON >= 3_000;
+    case "funding":
+      // The Funding panel opens on day 5; the tip waits for it so the modal
+      // offer itself stays the first explanation of how rounds work.
+      return (
+        state.day >= 5 &&
+        state.fundingOffers.some(
+          (offer) =>
+            offer.status === "pending" ||
+            (offer.status === "declined" && (offer.expiresAt ?? 0) > state.day),
+        )
+      );
+    case "kpiMiss":
+      return state.stats.kpisMissed > 0;
+    case "enterprise":
+      return (
+        state.pendingProspect !== null ||
+        state.stats.enterpriseSigned > 0 ||
+        state.lastProspectDay >= 0
+      );
     default:
       return false;
   }

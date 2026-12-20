@@ -22,6 +22,14 @@ import {
   makeProjection,
 } from "@/lib/world";
 
+export interface RegionPin {
+  regionId: string;
+  cityId: string;
+  status: "home" | "owned" | "buy" | "rival";
+  red: boolean;
+  latencyMs: number;
+}
+
 interface WorldMapProps {
   mode: "onboarding" | "game";
   selectedContinent?: ContinentId | null;
@@ -34,6 +42,10 @@ interface WorldMapProps {
   hqCityId?: string | null;
   onOpenHq?: () => void;
   users?: number;
+  showUsers?: boolean;
+  regionPins?: RegionPin[];
+  selectedRegionId?: string | null;
+  onSelectRegion?: (regionId: ContinentId) => void;
   className?: string;
 }
 
@@ -84,6 +96,10 @@ export function WorldMap({
   hqCityId = null,
   onOpenHq,
   users = 0,
+  showUsers = true,
+  regionPins,
+  selectedRegionId = null,
+  onSelectRegion,
   className,
 }: WorldMapProps) {
   const targetView = useMemo<MapView>(() => {
@@ -172,7 +188,7 @@ export function WorldMap({
   }, [hqCityId, mode, projection]);
 
   const userDots = useMemo(() => {
-    if (mode !== "game" || !hq || users <= 0) return [];
+    if (mode !== "game" || !hq || users <= 0 || !showUsers) return [];
     const seedBase = hashString(hq.city.id);
     const growth = Math.min(1, Math.sqrt(users / BALANCE.goal.users));
     const maxRadius = 70 * growth;
@@ -216,7 +232,25 @@ export function WorldMap({
       });
     }
     return dots;
-  }, [hq, mode, projection, users]);
+  }, [hq, mode, projection, showUsers, users]);
+
+  const regionPinPoints = useMemo(() => {
+    if (mode !== "game" || !regionPins || regionPins.length === 0) return [];
+    return regionPins
+      .map((pin) => {
+        const city = getCity(pin.cityId);
+        const point = projection([city.lon, city.lat]);
+        if (!point) return null;
+        // Offset the home pin so the HQ marker does not cover it.
+        const x = point[0] + (pin.status === "home" ? 17 : 0);
+        const y = point[1] + (pin.status === "home" ? 17 : 0);
+        return { ...pin, x, y, city };
+      })
+      .filter(
+        (pin): pin is RegionPin & { x: number; y: number; city: ReturnType<typeof getCity> } =>
+          Boolean(pin),
+      );
+  }, [mode, projection, regionPins]);
 
   const interactive = mode === "onboarding" && Boolean(onSelectContinent);
   const activeContinent =
@@ -345,6 +379,109 @@ export function WorldMap({
                       fill="#f4f4f5"
                     >
                       {city.name}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        </g>
+      )}
+
+      {regionPinPoints.length > 0 && (
+        <g>
+          {regionPinPoints.map((pin) => {
+            const selected = pin.regionId === selectedRegionId;
+            const regionName = t(`continent.${pin.regionId}` as Parameters<typeof t>[0]);
+            const statusText = t(`map.regionStatus.${pin.status}` as Parameters<typeof t>[0]);
+            const aria = t("map.regionPinAria", {
+              region: regionName,
+              status: statusText,
+              latency: pin.latencyMs,
+            });
+            const filled = pin.status === "home" || pin.status === "owned";
+            const label = `${regionName} · ${statusText}`;
+            const labelW = Math.min(label.length * 5.9 + 14, 130);
+            const labelX = clamp(pin.x + 11, 6, MAP_WIDTH - labelW - 6);
+            const labelY = clamp(pin.y + 10, 8, MAP_HEIGHT - 28);
+            const showLabel = selected || pin.red;
+            return (
+              <g
+                key={pin.regionId}
+                role="button"
+                tabIndex={0}
+                aria-label={aria}
+                aria-pressed={selected}
+                className="wm-pin cursor-pointer outline-none"
+                onClick={() => onSelectRegion?.(pin.regionId as ContinentId)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelectRegion?.(pin.regionId as ContinentId);
+                  }
+                }}
+              >
+                <title>{aria}</title>
+                <circle cx={pin.x} cy={pin.y} r={17} fill="transparent" />
+                {pin.red && (
+                  <circle
+                    cx={pin.x}
+                    cy={pin.y}
+                    r={13}
+                    fill="none"
+                    stroke="#f87171"
+                    strokeWidth={1.3}
+                    strokeDasharray="3 2.5"
+                    strokeOpacity={0.9}
+                  />
+                )}
+                {selected && (
+                  <circle
+                    cx={pin.x}
+                    cy={pin.y}
+                    r={17}
+                    fill="none"
+                    stroke="var(--brand)"
+                    strokeWidth={1.6}
+                    strokeOpacity={0.7}
+                  />
+                )}
+                <circle
+                  cx={pin.x}
+                  cy={pin.y}
+                  r={7}
+                  fill={filled ? "var(--brand)" : "#0b0b0e"}
+                  stroke={pin.red ? "#f87171" : filled ? "#0b0b0e" : "#e4e4e7"}
+                  strokeWidth={filled ? 2 : 1.8}
+                  strokeDasharray={pin.status === "buy" ? "3 2" : undefined}
+                />
+                <circle
+                  cx={pin.x}
+                  cy={pin.y}
+                  r={2.2}
+                  fill={filled ? "#0b0b0e" : pin.red ? "#f87171" : "#e4e4e7"}
+                />
+                {showLabel && (
+                  <g pointerEvents="none">
+                    <rect
+                      x={labelX}
+                      y={labelY}
+                      width={labelW}
+                      height={20}
+                      rx={4}
+                      fill="#0b0b0e"
+                      fillOpacity={0.94}
+                      stroke={selected ? "var(--brand)" : pin.red ? "#f87171" : "#303038"}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={labelX + 6}
+                      y={labelY + 13.5}
+                      fontSize={10.5}
+                      fontWeight={selected ? 600 : 500}
+                      fill={pin.red ? "#fca5a5" : "#f4f4f5"}
+                    >
+                      {label.slice(0, 20)}
                     </text>
                   </g>
                 )}

@@ -1,14 +1,30 @@
 import { BALANCE } from "../data/balance";
 import { getCity } from "../data/cities";
+import { getDataset } from "../data/datasets";
+import { CLOUD_RENTAL, RED_TEAM } from "../data/m3";
+import { BUSINESS } from "../data/m4";
 import { getModelTier } from "../data/models";
 import { PLAN_ECONOMY } from "../data/plans";
+import { STAFF_ECONOMY } from "../data/staff";
+import {
+  processBoardCheck,
+  processCoupPromiseCheck,
+  tickAutopilot,
+} from "./board";
+import { getBusinessMonthlyChurn, getBusinessSeatGrowth, isBusinessUnlocked } from "./business";
+import {
+  computeGapBase,
+  gapAfterSafety,
+} from "./capability";
 import { getMetrics, getUserCap, type Metrics } from "./derived";
+import { applyEnterpriseDay, processEnterpriseCheck } from "./enterprise";
+import { evaluateFunding, processKpiCheck } from "./funding";
 import {
   getPlanTargets,
   isApiUnlocked,
   monthlyToDailyChurn,
 } from "./economy";
-import { enqueueEvent, pushNotice, roundMoney } from "./events";
+import { enqueueEvent, pushNewsItem, pushNotice, roundMoney } from "./events";
 import {
   decayHype,
   getDisappointmentChurn,
@@ -16,15 +32,45 @@ import {
   triggerDisappointment,
 } from "./hype";
 import { driftCompetitors } from "./leaderboard";
+import { getOpenWeightsGrowthFactor } from "./market";
+import {
+  getRegionGrowthFactor,
+  getRegionStatuses,
+} from "./regions";
+import {
+  nextRivalDelay,
+  processRivalAction,
+  scheduleRivalAction,
+} from "./rivals";
 import { EPSILON, nextBetween } from "./rng";
-import { getLiveModel } from "./serving";
+import {
+  getBenchmarkHackerCount,
+  getMarketingBonus,
+  getSalesBonus,
+  getSafetyStaffCount,
+  refreshCandidates,
+} from "./staff";
+import {
+  getFreeServingModel,
+  getLiveModel,
+} from "./serving";
 import { cloneState } from "./state";
+import { evaluateEnding, updateStage } from "./stages";
+import {
+  applyForcedCollectionDay,
+  getTrustChurnMultiplier,
+  rollIncidents,
+} from "./trust";
 import { syncTutorial } from "./tutorial";
 import {
-  computeFinalScore,
+  computeRunScore,
   makeCategoryScores,
   round1,
 } from "./training";
+import {
+  processWorldEvent,
+  tickWorldDay,
+} from "./world";
 import type { GameState, ModelRecord, TrainingRun } from "./types";
 
 function ensureDecisionEventDue(
@@ -47,33 +93,6 @@ function ensureDecisionEventDue(
   }
 }
 
-function hasOfferForTier(state: GameState, tierId: string): boolean {
-  return state.fundingOffers.some((offer) => offer.tierId === tierId);
-}
-
-function allFundingTiersOffered(state: GameState): boolean {
-  return BALANCE.funding.tiers.every((tier) =>
-    hasOfferForTier(state, tier.id),
-  );
-}
-
-/** Create pending investor offers for every newly crossed user threshold. */
-function evaluateFunding(state: GameState): void {
-  for (const tier of BALANCE.funding.tiers) {
-    if (state.users + EPSILON < tier.threshold) continue;
-    if (hasOfferForTier(state, tier.id)) continue;
-    state.fundingOffers.push({
-      id: `offer-${state.nextId}`,
-      tierId: tier.id,
-      threshold: tier.threshold,
-      amount: tier.amount,
-      status: "pending",
-      createdDay: state.day,
-    });
-    state.nextId += 1;
-  }
-}
-
 /**
  * One day of Free users and inference.
  * - If demand exceeds inference capacity: Free loses 3% and latency climbs.
@@ -89,11 +108,19 @@ function applyUserDay(state: GameState, metrics: Metrics): void {
   }
 
   const userCap = Math.max(0, live.userCap);
-  const churnDis = getDisappointmentChurn(state);
+  const trustMult = getTrustChurnMultiplier(state);
+  const churnDis = Math.min(
+    0.95,
+    getDisappointmentChurn(state) * trustMult,
+  );
+  const overloadChurn = Math.min(
+    0.95,
+    BALANCE.users.overloadChurn * trustMult,
+  );
   if (metrics.overloaded) {
     state.users = Math.max(
       0,
-      state.users * (1 - BALANCE.users.overloadChurn) * (1 - churnDis),
+      state.users * (1 - overloadChurn) * (1 - churnDis),
     );
     state.overloadStreak += 1;
     state.stats.daysOverloaded += 1;
@@ -109,6 +136,11 @@ function applyUserDay(state: GameState, metrics: Metrics): void {
     }
     gain *= state.plans.freeLimit / PLAN_ECONOMY.freeLimitRef;
     gain *= getGrowthMultiplier(state);
+    gain *= 1 + getMarketingBonus(state);
+    gain *= getOpenWeightsGrowthFactor(state);
+    gain *= getRegionGrowthFactor(state, metrics);
+    // Grid outage response: Free growth halts while the chosen tier is cut.
+    if (state.world.freeGrowthHaltDays > 0) gain = 0;
     state.users = Math.min(userCap, state.users + gain);
     if (churnDis > 0) {
       state.users = Math.max(0, state.users * (1 - churnDis));
@@ -127,8 +159,12 @@ function applyUserDay(state: GameState, metrics: Metrics): void {
  */
 function applyPlanDay(state: GameState, metrics: Metrics): void {
   const growthMult = getGrowthMultiplier(state);
-  const churnDis = getDisappointmentChurn(state);
-  const latencyChurn = metrics.overloaded ? BALANCE.users.overloadChurn : 0;
+  const trustMult = getTrustChurnMultiplier(state);
+  const scaleChurn = (rate: number) => Math.min(0.95, rate * trustMult);
+  const churnDis = scaleChurn(getDisappointmentChurn(state));
+  const latencyChurn = metrics.overloaded
+    ? scaleChurn(BALANCE.users.overloadChurn)
+    : 0;
   const flagshipScore = metrics.liveModel?.score ?? 0;
   const targets = getPlanTargets(state, flagshipScore);
   const speed = PLAN_ECONOMY.conversionSpeedPerDay;
@@ -141,7 +177,7 @@ function applyPlanDay(state: GameState, metrics: Metrics): void {
   if (state.plansUnlocked) {
     state.plans.plusUsers = move(state.plans.plusUsers, targets.plus);
   }
-  const plusChurn = monthlyToDailyChurn(PLAN_ECONOMY.plusMonthlyChurn);
+  const plusChurn = scaleChurn(monthlyToDailyChurn(PLAN_ECONOMY.plusMonthlyChurn));
   state.plans.plusUsers = Math.max(
     0,
     state.plans.plusUsers * (1 - plusChurn) * (1 - latencyChurn) * (1 - churnDis),
@@ -150,7 +186,7 @@ function applyPlanDay(state: GameState, metrics: Metrics): void {
   if (flagshipScore + EPSILON >= PLAN_ECONOMY.proMinFlagshipScore) {
     state.plans.proUsers = move(state.plans.proUsers, targets.pro);
   }
-  const proChurn = monthlyToDailyChurn(PLAN_ECONOMY.proMonthlyChurn);
+  const proChurn = scaleChurn(monthlyToDailyChurn(PLAN_ECONOMY.proMonthlyChurn));
   state.plans.proUsers = Math.max(
     0,
     state.plans.proUsers * (1 - proChurn) * (1 - latencyChurn) * (1 - churnDis),
@@ -160,7 +196,7 @@ function applyPlanDay(state: GameState, metrics: Metrics): void {
     state.plans.apiCustomers = move(
       state.plans.apiCustomers,
       targets.api,
-      growthMult,
+      growthMult * (1 + getSalesBonus(state)),
     );
   }
   if (
@@ -174,7 +210,7 @@ function applyPlanDay(state: GameState, metrics: Metrics): void {
   }
   const reliabilityChurn =
     state.plans.apiOverloadStreak >= PLAN_ECONOMY.api.reliabilityDays
-      ? PLAN_ECONOMY.api.reliabilityChurn
+      ? scaleChurn(PLAN_ECONOMY.api.reliabilityChurn)
       : 0;
   state.plans.apiCustomers = Math.max(
     0,
@@ -182,6 +218,30 @@ function applyPlanDay(state: GameState, metrics: Metrics): void {
       (1 - reliabilityChurn) *
       (1 - latencyChurn) *
       (1 - churnDis),
+  );
+}
+
+/**
+ * One day of Business seats: sales-led growth while at least one Sales staff
+ * is on the team, then each seat pays the monthly price split by day.
+ */
+function applyBusinessDay(state: GameState, metrics: Metrics): void {
+  const trustMult = getTrustChurnMultiplier(state);
+  const scaleChurn = (rate: number) => Math.min(0.95, rate * trustMult);
+  const churnDis = scaleChurn(getDisappointmentChurn(state));
+  const latencyChurn = metrics.overloaded
+    ? scaleChurn(BALANCE.users.overloadChurn)
+    : 0;
+  if (isBusinessUnlocked(state) && metrics.liveModel) {
+    state.plans.businessSeats = Math.min(
+      BUSINESS.maxSeats,
+      state.plans.businessSeats + getBusinessSeatGrowth(state),
+    );
+  }
+  const churn = scaleChurn(getBusinessMonthlyChurn());
+  state.plans.businessSeats = Math.max(
+    0,
+    state.plans.businessSeats * (1 - churn) * (1 - latencyChurn) * (1 - churnDis),
   );
 }
 
@@ -216,6 +276,12 @@ function completeRun(state: GameState): void {
       revealed: true,
       createdDay: state.day,
       distilledFrom: source.id,
+      gap: 0,
+      trueCapability: score,
+      safetyShare: 0,
+      gapBase: 0,
+      redTeamDone: false,
+      trueCapabilityRevealed: true,
     };
     state.nextId += 1;
     state.models.push(mini);
@@ -239,9 +305,20 @@ function completeRun(state: GameState): void {
     -BALANCE.training.randomScoreSwing,
     BALANCE.training.randomScoreSwing,
   );
-  const score = computeFinalScore(run, swing);
+  const score = computeRunScore(state, run, swing);
   const categoryScores = makeCategoryScores(score, state);
   const userCap = Math.round(getUserCap(score, market));
+  const quality =
+    getDataset(run.datasetId).quality +
+    (run.dataQualityBonus ?? 0) +
+    (run.flywheelBonus ?? 0);
+  const gapBase = computeGapBase(
+    quality,
+    getBenchmarkHackerCount(state),
+    getSafetyStaffCount(state),
+  );
+  const safetyShare = RED_TEAM.defaultSafetyShare;
+  const gap = gapAfterSafety(gapBase, safetyShare);
 
   const model: ModelRecord = {
     id: `model-${state.nextId}`,
@@ -254,6 +331,12 @@ function completeRun(state: GameState): void {
     status: "trained",
     revealed: false,
     createdDay: state.day,
+    gap,
+    trueCapability: round1(score - gap),
+    safetyShare,
+    gapBase,
+    redTeamDone: false,
+    trueCapabilityRevealed: false,
   };
   state.nextId += 1;
   state.models.push(model);
@@ -318,7 +401,29 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
 
   let pausedByDecision = false;
 
-  for (const event of due) {
+  for (let index = 0; index < due.length; index += 1) {
+    const event = due[index];
+    // An incident or another blocking dialog freezes the world. Move the
+    // remaining due events to tomorrow so they cannot overwrite the pending
+    // dialog or act while the player is answering it.
+    if (
+      state.pendingIncident ||
+      state.pendingPoach ||
+      state.pendingProspect ||
+      state.world.pendingEvent ||
+      state.pendingCoup ||
+      state.pendingAcquisition
+    ) {
+      for (const rest of due.slice(index)) {
+        state.events.push({
+          ...rest,
+          id: state.nextEventId,
+          day: Math.max(state.day + 1, rest.day + 1),
+        });
+        state.nextEventId += 1;
+      }
+      break;
+    }
     switch (event.type) {
       case "training_decision": {
         const run: TrainingRun | null = state.activeRun;
@@ -365,8 +470,36 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
       }
       case "funding_check": {
         evaluateFunding(state);
-        if (!allFundingTiersOffered(state)) {
-          enqueueEvent(state, { type: "funding_check", day: state.day + 1 });
+        enqueueEvent(state, { type: "funding_check", day: state.day + 1 });
+        break;
+      }
+      case "kpi_check": {
+        processKpiCheck(state);
+        break;
+      }
+      case "board_check": {
+        processBoardCheck(state);
+        break;
+      }
+      case "coup_promise_check": {
+        processCoupPromiseCheck(state);
+        break;
+      }
+      case "world_event": {
+        processWorldEvent(state);
+        break;
+      }
+      case "enterprise_check": {
+        processEnterpriseCheck(state);
+        break;
+      }
+      case "ppa_complete": {
+        if (state.ppaStatus === "building") {
+          state.ppaStatus = "active";
+          state.ppaReadyDay = null;
+          state.stats.ppaBuilt += 1;
+          pushNotice(state, "good", "ppa.complete");
+          pushNewsItem(state, "ppa");
         }
         break;
       }
@@ -405,6 +538,28 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
         });
         break;
       }
+      case "staff_refresh": {
+        refreshCandidates(state);
+        enqueueEvent(state, {
+          type: "staff_refresh",
+          day: state.day + STAFF_ECONOMY.refreshEveryDays,
+        });
+        break;
+      }
+      case "incident_check": {
+        rollIncidents(state);
+        enqueueEvent(state, { type: "incident_check", day: state.day + 1 });
+        break;
+      }
+      case "rival_action": {
+        processRivalAction(state, event.labId);
+        scheduleRivalAction(
+          state,
+          event.labId,
+          state.day + nextRivalDelay(state, event.labId),
+        );
+        break;
+      }
     }
   }
 
@@ -416,44 +571,87 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
  * A pending decision or a game over freezes the simulation.
  */
 export function tick(state: GameState): GameState {
-  if (state.gameOver || state.activeRun?.pendingDecision) return state;
+  if (
+    state.gameOver ||
+    state.activeRun?.pendingDecision ||
+    state.pendingIncident ||
+    state.pendingPoach ||
+    state.pendingProspect ||
+    state.world.pendingEvent ||
+    state.pendingCoup ||
+    state.pendingAcquisition ||
+    (state.ending !== null && !state.endingSeen)
+  ) {
+    return state;
+  }
 
   const s = cloneState(state);
   s.day += 1;
 
+  // World effects count down first: today's prices and outages are current.
+  tickWorldDay(s);
+
   const metrics = getMetrics(s);
 
-  // 1. Daily cash: fixed costs, serving compute cost, and plan revenue.
+  // 1. Daily cash: fixed costs, compute, payroll, cloud rental, plan revenue.
   s.cash = roundMoney(
-    s.cash - metrics.dailyCost - metrics.dailyComputeCost + metrics.dailyRevenue,
+    s.cash - metrics.totalCostPerDay + metrics.dailyRevenue,
   );
+  s.stats.lifetimeRevenue = roundMoney(
+    s.stats.lifetimeRevenue + metrics.dailyRevenue,
+  );
+  if (metrics.cloudCompute > EPSILON) s.stats.cloudDays += 1;
 
-  // 2. Free users, then paid plan users.
+  // 2. Free users, then paid plan users, Business seats, and contracts.
   applyUserDay(s, metrics);
   applyPlanDay(s, metrics);
+  applyBusinessDay(s, metrics);
+  applyEnterpriseDay(s);
 
-  // 3. Hype decay and the disappointment countdown.
+  // 3. Hype decay, disappointment countdown, forced collection drain.
   decayHype(s);
+  applyForcedCollectionDay(s);
   if (s.disappointment.daysLeft > 0) {
     s.disappointment.daysLeft -= 1;
     if (s.disappointment.daysLeft === 0) s.disappointment.churn = 0;
   }
 
-  // 4. Date-keyed events: decisions, funding, goal, announcements, rivals.
+  // Active rival effects count down before today's new actions.
+  for (const war of s.priceWars) war.daysLeft -= 1;
+  s.priceWars = s.priceWars.filter((war) => war.daysLeft > 0);
+  for (const wave of s.openWeightsWaves) wave.daysLeft -= 1;
+  s.openWeightsWaves = s.openWeightsWaves.filter((wave) => wave.daysLeft > 0);
+
+  // 4. Date-keyed events: decisions, funding, goal, incidents, rivals, staff,
+  //    world events, Enterprise prospects, and the board.
   const { pausedByDecision } = processEvents(s);
+
+  // Board auto-pilot from stepping aside: slider at 50%, no announcements.
+  if (!pausedByDecision) tickAutopilot(s);
 
   // 5. Training progress for today.
   if (!pausedByDecision && s.activeRun && !s.activeRun.pendingDecision) {
     progressTraining(s, metrics.trainingSpeed);
   }
 
-  // 6. Unlocks and peak stats.
+  // Track which released model ever served Free (for retirement churn).
+  const freeServing = getFreeServingModel(s);
+  if (freeServing) {
+    const record = s.models.find((model) => model.id === freeServing.id);
+    if (record) record.servedFree = true;
+  }
+
+  // 6. Unlocks, stage-ups, and peak stats.
   if (
     !s.plansUnlocked &&
     s.users + EPSILON >= PLAN_ECONOMY.plusUnlockUsers
   ) {
     s.plansUnlocked = true;
   }
+  if (s.stats.businessUnlockedDay === undefined && isBusinessUnlocked(s)) {
+    s.stats.businessUnlockedDay = s.day;
+  }
+  updateStage(s);
   s.stats.peakUsers = Math.max(s.stats.peakUsers, s.users);
   if (!s.stats.apiUnlocked) {
     const flagship = getLiveModel(s);
@@ -477,11 +675,29 @@ export function tick(state: GameState): GameState {
         pushNotice(s, "warn", "loan.bridge");
       } else {
         s.gameOver = true;
+        s.ending = evaluateEnding(s);
+        s.endingSeen = true;
         pushNotice(s, "bad", "loan.gameOver");
       }
     }
   } else {
     s.negativeDays = 0;
+  }
+
+  // 7b. M3 streaks: sustained high inference load and red regions.
+  if (
+    metrics.liveModel &&
+    (metrics.overloaded ||
+      metrics.utilization > CLOUD_RENTAL.tutorialUtilization + EPSILON)
+  ) {
+    s.rackUtilStreak += 1;
+  } else {
+    s.rackUtilStreak = 0;
+  }
+  if (getRegionStatuses(s).some((status) => status.red)) {
+    s.regionRedStreak += 1;
+  } else {
+    s.regionRedStreak = 0;
   }
 
   // 8. Tutorial pointer follows the new state.

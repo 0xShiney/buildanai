@@ -1,12 +1,17 @@
 import { BALANCE } from "../data/balance";
 import { getCity } from "../data/cities";
 import { COMPETITORS } from "../data/competitors";
+import { BOARD, ENTERPRISE, WORLD } from "../data/m4";
 import { PLAN_ECONOMY, getPlan } from "../data/plans";
+import { STAFF_ECONOMY } from "../data/staff";
+import { scheduleInitialRivalActions } from "./rivals";
+import { createRegions } from "./regions";
 import { normalizeSeed } from "./rng";
+import { generateInitialCandidates } from "./staff";
 import { syncTutorial } from "./tutorial";
-import type { GameState, NewGameInput } from "./types";
+import type { GameState, GameStats, NewGameInput, WorldState } from "./types";
 
-export const GAME_STATE_VERSION = 2;
+export const GAME_STATE_VERSION = 4;
 
 export function cloneState<T>(value: T): T {
   return structuredClone(value);
@@ -16,6 +21,7 @@ export function createDefaultPlans() {
   const plus = getPlan("plus");
   const pro = getPlan("pro");
   const free = getPlan("free");
+  const business = getPlan("business");
   return {
     freeLimit: free.defaultLimit,
     plusPrice: plus.defaultPrice,
@@ -30,6 +36,63 @@ export function createDefaultPlans() {
     apiCustomers: 0,
     apiOverloadStreak: 0,
     priceDropReadyDay: 0,
+    businessPrice: business.defaultPrice,
+    businessSeats: 0,
+  };
+}
+
+export function createDefaultWorld(): WorldState {
+  return {
+    chipShortageDays: 0,
+    exportControlsDays: 0,
+    exportRegions: [],
+    heatWaves: [],
+    outages: [],
+    freeGrowthHaltDays: 0,
+    pendingEvent: null,
+  };
+}
+
+export function createDefaultStats(): GameStats {
+  return {
+    installs: 0,
+    runsStarted: 0,
+    totalTrained: 0,
+    bestScore: 0,
+    fundingRaised: 0,
+    daysOverloaded: 0,
+    releases: 0,
+    distillations: 0,
+    peakUsers: 0,
+    apiUnlocked: false,
+    disappointments: 0,
+    incidents: 0,
+    postmortems: 0,
+    deniedIncidents: 0,
+    incidentLeaks: 0,
+    staffHired: 0,
+    poachAttempts: 0,
+    poachesMatched: 0,
+    staffPoached: 0,
+    redTeamEvals: 0,
+    rivalActions: 0,
+    rivalPassedPlayer: false,
+    priceWarsMatched: 0,
+    openWeightsShipped: 0,
+    cloudDays: 0,
+    dataCentersBuilt: 0,
+    kpisHit: 0,
+    kpisMissed: 0,
+    pitches: 0,
+    enterpriseSigned: 0,
+    enterpriseRenewed: 0,
+    enterpriseEnded: 0,
+    worldEvents: 0,
+    ppaBuilt: 0,
+    ipoRaised: 0,
+    coups: 0,
+    acquisitionsOffered: 0,
+    lifetimeRevenue: 0,
   };
 }
 
@@ -78,8 +141,13 @@ export function createNewGameState(input: NewGameInput): GameState {
         day: BALANCE.leaderboard.driftEveryDays,
         type: "competitor_drift",
       },
+      { id: 5, day: 1, type: "incident_check" },
+      { id: 6, day: STAFF_ECONOMY.refreshEveryDays, type: "staff_refresh" },
+      { id: 7, day: WORLD.firstDay, type: "world_event" },
+      { id: 8, day: ENTERPRISE.checkEveryDays, type: "enterprise_check" },
+      { id: 9, day: 2, type: "board_check" },
     ],
-    nextEventId: 5,
+    nextEventId: 10,
     nextId: 1,
     tutorial: {
       active: null,
@@ -95,19 +163,7 @@ export function createNewGameState(input: NewGameInput): GameState {
     gameOver: false,
     notices: [],
     nextNoticeId: 1,
-    stats: {
-      installs: 0,
-      runsStarted: 0,
-      totalTrained: 0,
-      bestScore: 0,
-      fundingRaised: 0,
-      daysOverloaded: 0,
-      releases: 0,
-      distillations: 0,
-      peakUsers: 0,
-      apiUnlocked: false,
-      disappointments: 0,
-    },
+    stats: createDefaultStats(),
     hype: BALANCE.hype.start,
     trust: BALANCE.hype.trustStart,
     trainingShare: BALANCE.split.defaultTrainingShare,
@@ -121,8 +177,44 @@ export function createNewGameState(input: NewGameInput): GameState {
       id: competitor.id,
       score: competitor.baseScore,
     })),
+    staff: [],
+    candidates: [],
+    cloudCompute: 0,
+    forcedCollection: false,
+    pendingIncident: null,
+    pendingPoach: null,
+    priceWars: [],
+    openWeightsWaves: [],
+    rivalDcs: [],
+    news: [],
+    nextNewsId: 1,
+    regions: createRegions(city.id),
+    rackUtilStreak: 0,
+    regionRedStreak: 0,
+    equity: 1,
+    boardTrust: BOARD.start,
+    roundIndex: 0,
+    pendingTerms: { cashMult: 1, equityMult: 1 },
+    enterpriseContracts: [],
+    pendingProspect: null,
+    lastProspectDay: -ENTERPRISE.prospectGapDays,
+    world: createDefaultWorld(),
+    ppaStatus: "none",
+    ppaReadyDay: null,
+    stage: "garage",
+    pendingCoup: null,
+    coupUsed: false,
+    autopilotDays: 0,
+    coupPromise: null,
+    pendingAcquisition: null,
+    lastAcquisitionDay: -BOARD.acquisition.cooldownDays,
+    ending: null,
+    endingSeen: false,
+    mode: "normal",
   };
 
+  generateInitialCandidates(state);
+  scheduleInitialRivalActions(state);
   syncTutorial(state);
   return state;
 }

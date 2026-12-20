@@ -1,8 +1,16 @@
 "use client";
 
 import { HourglassMedium } from "@phosphor-icons/react";
+import { AcquisitionDialog } from "@/components/m4/AcquisitionDialog";
+import { CoupDialog } from "@/components/m4/CoupDialog";
+import { EndingDialog } from "@/components/m4/EndingDialog";
+import { EnterpriseDialog } from "@/components/m4/EnterpriseDialog";
+import { WorldEventDialog } from "@/components/m4/WorldEventDialog";
+import { NewsDialog } from "@/components/rivals/NewsDialog";
+import { PoachDialog } from "@/components/staff/PoachDialog";
 import { DecisionDialog } from "@/components/training/DecisionDialog";
 import { RevealDialog } from "@/components/training/RevealDialog";
+import { IncidentDialog } from "@/components/trust/IncidentDialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,14 +34,17 @@ import {
 } from "@/components/ui/dialog";
 import { Mono } from "@/components/ui/mono";
 import { BALANCE } from "@/data/balance";
+import { FUNDING_ROUNDS } from "@/data/m4";
 import {
   getBlockingModal,
+  getKpiValue,
   getLeaderboard,
   getOfferDaysLeft,
   getPendingFundingOffer,
   getUnrevealedModel,
   type FundingOffer,
   type GameState,
+  type KpiKind,
 } from "@/game";
 import { t, type MessageKey } from "@/i18n";
 import { formatMoney, formatNumber } from "@/lib/format";
@@ -43,10 +54,17 @@ import { useGameStore } from "@/store/useGameStore";
 /* Funding offer                                                              */
 /* -------------------------------------------------------------------------- */
 
+function kpiLabel(kind: KpiKind, target: number): string {
+  const value = kind === "revenue" ? formatMoney(target) : formatNumber(target, 0);
+  return t(`funding.kpi.${kind}` as MessageKey, { target: value });
+}
+
 function FundingDialog({
+  game,
   offer,
   daysLeft,
 }: {
+  game: GameState;
   offer: FundingOffer;
   daysLeft: number;
 }) {
@@ -55,6 +73,9 @@ function FundingDialog({
   const closeFundingOffer = useGameStore((state) => state.closeFundingOffer);
   const pending = offer.status === "pending";
   const amount = formatMoney(offer.amount);
+  const def = FUNDING_ROUNDS.find((round) => round.id === offer.roundId);
+  const youAfter = Math.max(0, game.equity * (1 - offer.equity) * 100);
+  const current = getKpiValue(game, offer.kpi.kind);
 
   return (
     <Dialog
@@ -65,15 +86,18 @@ function FundingDialog({
     >
       <BlockingDialogContent>
         <div className="p-5">
-          <DialogEyebrow>{t("funding.eyebrow")}</DialogEyebrow>
+          <DialogEyebrow>
+            {t("funding.eyebrow")}
+            {def ? ` · ${t(`funding.round.${def.id}` as MessageKey)}` : ""}
+          </DialogEyebrow>
 
           <div className="mt-3 flex items-start justify-between gap-4">
             <div className="min-w-0">
               <DialogTitle className="text-lg font-semibold leading-tight tracking-tight">
-                {t(`funding.investor.${offer.tierId}` as MessageKey)}
+                {t(`funding.investor.${offer.roundId}` as MessageKey)}
               </DialogTitle>
               <DialogDescription className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {t(`funding.pitch.${offer.tierId}` as MessageKey)}
+                {t(`funding.pitch.${offer.roundId}` as MessageKey)}
               </DialogDescription>
             </div>
             <Mono className="shrink-0 text-2xl font-semibold leading-none text-primary">
@@ -81,8 +105,41 @@ function FundingDialog({
             </Mono>
           </div>
 
-          <div className="mt-4 rounded-md border border-border bg-background px-3 py-2.5 text-xs text-muted-foreground">
-            {t("funding.terms")}
+          <div className="mt-4 rounded-md border border-border bg-background px-3 py-2.5">
+            <Mono className="block text-xs font-medium">
+              {t("funding.equityLine", {
+                pct: Math.round(offer.equity * 100),
+              })}
+            </Mono>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              {t("funding.termsNote", {
+                pct: Math.round(offer.equity * 100),
+                you: formatNumber(youAfter, 1),
+              })}
+            </p>
+          </div>
+
+          <div className="mt-3 rounded-md border border-border bg-background px-3 py-2.5">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {t("funding.kpi.title")}
+            </p>
+            <p className="mt-1 text-xs font-medium">
+              {kpiLabel(offer.kpi.kind, offer.kpi.target)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {t("funding.kpi.deadline", { days: offer.kpi.deadlineDays })}
+            </p>
+            <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+              {t("funding.kpi.hit")} {t("funding.kpi.miss")}
+            </p>
+            <Mono className="mt-1 block text-[11px] text-muted-foreground">
+              {t("funding.kpi.current", {
+                current:
+                  offer.kpi.kind === "revenue"
+                    ? formatMoney(current, { decimals: 0 })
+                    : formatNumber(current, 1),
+              })}
+            </Mono>
           </div>
 
           {!pending && (
@@ -109,6 +166,7 @@ function FundingDialog({
               type="button"
               onClick={() => acceptOffer(offer.id)}
               disabled={!pending && daysLeft <= 0}
+              className="h-auto whitespace-normal px-3 py-2 text-center leading-snug"
             >
               {t("funding.accept", { amount })}
             </Button>
@@ -303,6 +361,7 @@ export function GameModals() {
   const markModelRevealed = useGameStore((state) => state.markModelRevealed);
   const dismissGoalSummary = useGameStore((state) => state.dismissGoalSummary);
   const resetGame = useGameStore((state) => state.resetGame);
+  const newsDialogId = useGameStore((state) => state.newsDialogId);
 
   if (!game) return null;
 
@@ -320,6 +379,30 @@ export function GameModals() {
         onChoose={resolveDecision}
       />
     );
+  }
+
+  if (blocking === "incident" && game.pendingIncident) {
+    return <IncidentDialog key={game.pendingIncident.id} />;
+  }
+
+  if (blocking === "poach" && game.pendingPoach) {
+    return <PoachDialog key={game.pendingPoach.id} />;
+  }
+
+  if (blocking === "prospect" && game.pendingProspect) {
+    return <EnterpriseDialog key={game.pendingProspect.id} />;
+  }
+
+  if (blocking === "worldEvent" && game.world.pendingEvent) {
+    return <WorldEventDialog key={game.world.pendingEvent.id} />;
+  }
+
+  if (blocking === "coup" && game.pendingCoup) {
+    return <CoupDialog key={game.pendingCoup.id} />;
+  }
+
+  if (blocking === "acquisition" && game.pendingAcquisition) {
+    return <AcquisitionDialog key={game.pendingAcquisition.id} />;
   }
 
   if (blocking === "reveal") {
@@ -365,11 +448,16 @@ export function GameModals() {
       return (
         <FundingDialog
           key={offer.id}
+          game={game}
           offer={offer}
           daysLeft={getOfferDaysLeft(game, offer)}
         />
       );
     }
+  }
+
+  if (blocking === "ending") {
+    return <EndingDialog key={`${game.ending}-${game.day}`} />;
   }
 
   if (fundingOfferId) {
@@ -380,12 +468,15 @@ export function GameModals() {
       return (
         <FundingDialog
           key={offer.id}
+          game={game}
           offer={offer}
           daysLeft={getOfferDaysLeft(game, offer)}
         />
       );
     }
   }
+
+  if (newsDialogId) return <NewsDialog />;
 
   return null;
 }

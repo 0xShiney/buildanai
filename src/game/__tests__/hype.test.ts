@@ -213,7 +213,8 @@ describe("hype sources", () => {
     });
     expect(d1.trust).toBe(trustBefore - BALANCE.hype.trustPenalty);
     expect(d1.stats.disappointments).toBe(1);
-    expect(d1.notices.at(-1)?.key).toBe("hype.disappointment");
+    expect(d1.notices.some((notice) => notice.key === "hype.disappointment")).toBe(true);
+    expect(d1.notices.some((notice) => notice.key === "board.disappointment")).toBe(true);
     expect(getDisappointmentChurn(d1)).toBe(0.2);
 
     // Day 2 of disappointment: all growth/churn is cut by 20%.
@@ -221,7 +222,13 @@ describe("hype sources", () => {
     const base = fork(d1);
     base.disappointment = { daysLeft: 0, churn: 0 };
     const withoutChurn = tick(base);
-    expect(withChurn.users).toBeCloseTo(withoutChurn.users * 0.8, 6);
+    // Trust is 35 after the -15 hit, so the churn multiplier is 1.15.
+    const trustMult = 0.5 + (100 - d1.trust) / 100;
+    expect(trustMult).toBeCloseTo(1.15, 12);
+    expect(withChurn.users).toBeCloseTo(
+      withoutChurn.users * (1 - 0.2 * trustMult),
+      6,
+    );
     expect(withChurn.users).toBeLessThan(withoutChurn.users);
     expect(getDisappointmentChurn(withChurn)).toBe(0.2);
 

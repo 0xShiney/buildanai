@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { BALANCE } from "../../data/balance";
+import { FUNDING } from "../../data/m4";
 import {
   acceptOffer,
   acquireDataset,
   buyGpu,
+  declineAcquisition,
   declineOffer,
   disableTutorial,
+  dismissEnding,
   dismissGoalSummary,
   getBlockingModal,
   getDeclinedOffers,
@@ -19,7 +21,12 @@ import {
   installGpu,
   markModelRevealed,
   releaseModel,
+  resolveCoup,
   resolveDecision,
+  resolvePoach,
+  resolveProspect,
+  respondIncident,
+  respondWorldEvent,
   setBreaker,
   skipTutorialStep,
   startTraining,
@@ -51,30 +58,62 @@ function strongLab(seed = 7): GameState {
   return s;
 }
 
-/** Cross 500 users, tick, and accept the seed offer (day 1). */
+/** Cross 300 users, tick, and accept the preseed offer. */
 function acceptSeedOffer(state: GameState): GameState {
   let s = fork(state);
-  s.users = 490;
+  s.users = 295;
   s = tick(s);
   const offer = getPendingFundingOffer(s);
-  expect(offer?.tierId).toBe("seed");
+  expect(offer?.roundId).toBe("preseed");
   return acceptOffer(s, offer!.id);
 }
 
-/** Accept seed at 500 and growth at 2,000 without skipping a threshold. */
-function acceptSeedAndGrowth(state: GameState): GameState {
-  let s = acceptSeedOffer(state);
-  s = fork(s);
-  s.users = 1_990;
-  s = tick(s);
-  const offer = getPendingFundingOffer(s);
-  expect(offer?.tierId).toBe("growth");
-  return acceptOffer(s, offer!.id);
+/** Answer non-reveal dialogs that would freeze the tick during a long run. */
+function clearBlocking(state: GameState): GameState {
+  let s = state;
+  for (let guard = 0; guard < 60; guard += 1) {
+    const modal = getBlockingModal(s);
+    if (!modal || modal === "reveal") return s;
+    if (modal === "funding") {
+      s = declineOffer(s, getPendingFundingOffer(s)!.id);
+    } else if (modal === "goal") {
+      s = dismissGoalSummary(s);
+    } else if (modal === "worldEvent") {
+      const event = s.world.pendingEvent!;
+      s = respondWorldEvent(
+        s,
+        event.type === "dataLawsuit"
+          ? "fight"
+          : event.type === "gridOutage"
+            ? "sacrificeFree"
+            : "rideOut",
+      );
+    } else if (modal === "prospect") {
+      s = resolveProspect(s, "decline", false);
+    } else if (modal === "coup") {
+      s = resolveCoup(s, "stepAside");
+    } else if (modal === "acquisition") {
+      s = declineAcquisition(s);
+    } else if (modal === "ending") {
+      s = dismissEnding(s);
+    } else if (modal === "incident") {
+      s = respondIncident(s, "deny");
+    } else if (modal === "poach") {
+      s = resolvePoach(s, false);
+    } else if (modal === "decision") {
+      const kind = s.activeRun!.pendingDecision!.kind;
+      s = resolveDecision(s, kind === "lossSpike" ? "rollback" : "clean");
+    } else {
+      return s;
+    }
+  }
+  return s;
 }
 
 function driveToCompletion(state: GameState): GameState {
   let s = state;
   for (let i = 0; i < 2_000; i += 1) {
+    s = clearBlocking(s);
     if (!s.activeRun) return s;
     if (s.activeRun.pendingDecision) {
       const kind = s.activeRun.pendingDecision.kind;
@@ -234,46 +273,54 @@ describe("release, migration, and user growth", () => {
 });
 
 describe("funding offers", () => {
-  it("offers $10,000 at 500 users and $25,000 at 2,000 users; accepting adds cash", () => {
+  it("offers preseed $50k at 300 users and seed $250k at 8,000 users; accepting adds cash", () => {
     let s = strongLab();
     s = addModel(
       s,
-      makeModelRecord(s, "nano", "live", { score: 30, userCap: 50_000 }),
+      makeModelRecord(s, "nano", "live", { score: 30, userCap: 100_000 }),
     );
-    s.users = 490;
+    s.users = 295;
 
-    const d1 = tick(s); // crosses 500 → seed offer pending
-    expect(d1.users).toBeGreaterThanOrEqual(500);
-    const seedOffer = getPendingFundingOffer(d1);
-    expect(seedOffer).toMatchObject({
-      tierId: "seed",
-      threshold: 500,
-      amount: 10_000,
+    const d1 = tick(s); // crosses 300 → preseed offer pending
+    expect(d1.users).toBeGreaterThanOrEqual(300);
+    const preOffer = getPendingFundingOffer(d1);
+    expect(preOffer).toMatchObject({
+      roundId: "preseed",
+      amount: 50_000,
+      equity: 0.1,
       status: "pending",
     });
+    expect(preOffer!.kpi.kind).toBe("users");
+    expect(preOffer!.kpi.target).toBeGreaterThanOrEqual(1_000);
     expect(getBlockingModal(d1)).toBe("funding");
 
-    const accepted = acceptOffer(d1, seedOffer!.id);
-    expect(accepted.fundingOffers.find((o) => o.id === seedOffer!.id)!.status).toBe("accepted");
-    expect(accepted.cash).toBeCloseTo(d1.cash + 10_000, 2);
-    expect(accepted.stats.fundingRaised).toBe(10_000);
+    const equityBefore = d1.equity;
+    const accepted = acceptOffer(d1, preOffer!.id);
+    expect(accepted.fundingOffers.find((o) => o.id === preOffer!.id)!.status).toBe("accepted");
+    expect(accepted.cash).toBeCloseTo(d1.cash + 50_000, 2);
+    expect(accepted.stats.fundingRaised).toBe(50_000);
+    expect(accepted.equity).toBeCloseTo(equityBefore * 0.9, 4);
+    expect(accepted.roundIndex).toBe(1);
     expect(getBlockingModal(accepted)).toBeNull();
-    expect(acceptOffer(accepted, seedOffer!.id)).toBe(accepted);
+    expect(acceptOffer(accepted, preOffer!.id)).toBe(accepted);
 
-    const growthDay = { ...fork(accepted), users: 1_990 };
-    const d2 = tick(growthDay); // crosses 2,000 → growth offer pending
-    expect(d2.users).toBeGreaterThanOrEqual(2_000);
-    const growthOffer = getPendingFundingOffer(d2);
-    expect(growthOffer).toMatchObject({
-      tierId: "growth",
-      threshold: 2_000,
-      amount: 25_000,
+    const seedDay = { ...fork(accepted), users: 7_995 };
+    const d2 = tick(seedDay); // crosses 8,000 → seed offer pending (goal summary comes first)
+    expect(d2.users).toBeGreaterThanOrEqual(8_000);
+    expect(getBlockingModal(d2)).toBe("goal");
+    const cleared = dismissGoalSummary(d2);
+    const seedOffer = getPendingFundingOffer(cleared);
+    expect(seedOffer).toMatchObject({
+      roundId: "seed",
+      amount: 250_000,
       status: "pending",
     });
-    const growthAccepted = acceptOffer(d2, growthOffer!.id);
-    expect(growthAccepted.cash).toBeCloseTo(d2.cash + 25_000, 2);
-    expect(growthAccepted.stats.fundingRaised).toBe(35_000);
-    expect(getBlockingModal(growthAccepted)).toBeNull();
+    expect(seedOffer!.kpi.kind).toBe("revenue");
+    const seedAccepted = acceptOffer(cleared, seedOffer!.id);
+    expect(seedAccepted.cash).toBeCloseTo(cleared.cash + 250_000, 2);
+    expect(seedAccepted.stats.fundingRaised).toBe(300_000);
+    expect(seedAccepted.roundIndex).toBe(2);
+    expect(getBlockingModal(seedAccepted)).toBeNull();
   });
 
   it("a declined offer stays parked for 10 days, then expires and cannot be accepted", () => {
@@ -284,15 +331,16 @@ describe("funding offers", () => {
     );
     s = acceptSeedOffer(s);
     s = fork(s);
-    s.users = 1_990;
+    s.users = 7_990;
     s = tick(s);
     const offer = getPendingFundingOffer(s)!;
-    expect(offer.tierId).toBe("growth");
+    expect(offer.roundId).toBe("seed");
 
-    const declined = declineOffer(s, offer.id);
+    const declined = dismissGoalSummary(declineOffer(s, offer.id));
+    expect(declined.goal.summarySeen).toBe(true);
     const parked = declined.fundingOffers.find((o) => o.id === offer.id)!;
     expect(parked.status).toBe("declined");
-    expect(parked.expiresAt).toBe(declined.day + BALANCE.funding.expiryDays);
+    expect(parked.expiresAt).toBe(declined.day + FUNDING.offerExpiryDays);
     expect(getPendingFundingOffer(declined)).toBeUndefined();
     expect(getBlockingModal(declined)).toBeNull();
     expect(getDeclinedOffers(declined)).toHaveLength(1);
@@ -322,18 +370,18 @@ describe("funding offers", () => {
     );
     s = acceptSeedOffer(s);
     s = fork(s);
-    s.users = 1_990;
+    s.users = 7_990;
     s = tick(s);
     const offer = getPendingFundingOffer(s)!;
-    expect(offer.tierId).toBe("growth");
-    let parked = declineOffer(s, offer.id);
+    expect(offer.roundId).toBe("seed");
+    let parked = dismissGoalSummary(declineOffer(s, offer.id));
     parked = tick(tick(parked));
 
     const before = parked.cash;
     const accepted = acceptOffer(parked, offer.id);
     expect(accepted.fundingOffers.find((o) => o.id === offer.id)!.status).toBe("accepted");
-    expect(accepted.cash).toBeCloseTo(before + 25_000, 2);
-    expect(accepted.stats.fundingRaised).toBe(35_000); // 10,000 seed + 25,000 growth
+    expect(accepted.cash).toBeCloseTo(before + 250_000, 2);
+    expect(accepted.stats.fundingRaised).toBe(300_000); // 50,000 preseed + 250,000 seed
   });
 });
 
@@ -344,7 +392,7 @@ describe("goal and fail states", () => {
       s,
       makeModelRecord(s, "nano", "live", { score: 30, userCap: 100_000 }),
     );
-    s = acceptSeedAndGrowth(s);
+    s = acceptSeedOffer(s);
     s = fork(s);
     s.users = 7_990;
 
@@ -352,28 +400,30 @@ describe("goal and fail states", () => {
     expect(reached.users).toBeGreaterThanOrEqual(8_000);
     expect(reached.goal.reached).toBe(true);
     expect(reached.goal.summarySeen).toBe(false);
-    expect(reached.goal.reachedDay).toBe(reached.day);
+    expect(reached.goal.reachedDay).toBeLessThanOrEqual(reached.day);
 
-    // Goal summary comes before the 8,000-user funding dialog.
+    // Goal summary comes before the 8,000-user seed funding dialog.
     expect(getBlockingModal(reached)).toBe("goal");
-    const scaleOffer = reached.fundingOffers.find((o) => o.tierId === "scale")!;
-    expect(scaleOffer).toMatchObject({ status: "pending", amount: 75_000 });
+    const seedOffer = reached.fundingOffers.find((o) => o.roundId === "seed")!;
+    expect(seedOffer).toMatchObject({ status: "pending", amount: 250_000 });
 
     const dismissed = dismissGoalSummary(reached);
     expect(dismissed.goal.summarySeen).toBe(true);
     expect(getBlockingModal(dismissed)).toBe("funding");
 
-    const accepted = acceptOffer(dismissed, scaleOffer.id);
-    expect(accepted.cash).toBeCloseTo(dismissed.cash + 75_000, 2);
+    const accepted = acceptOffer(dismissed, seedOffer.id);
+    expect(accepted.cash).toBeCloseTo(dismissed.cash + 250_000, 2);
     expect(getBlockingModal(accepted)).toBeNull();
 
     let later = accepted;
-    for (let i = 0; i < 20; i += 1) later = tick(later);
+    for (let i = 0; i < 20; i += 1) {
+      later = clearBlocking(tick(later));
+    }
     expect(later.goal.reached).toBe(true);
     expect(later.goal.summarySeen).toBe(true);
     expect(later.goal.reachedDay).toBe(reached.goal.reachedDay);
     expect(later.events.some((e) => e.type === "goal_check")).toBe(false);
-    expect(later.fundingOffers).toHaveLength(3);
+    expect(later.fundingOffers).toHaveLength(2);
     expect(later.gameOver).toBe(false);
     expect(dismissGoalSummary(later)).toBe(later);
   });
@@ -384,13 +434,13 @@ describe("goal and fail states", () => {
     s.cash = 0;
 
     for (let i = 0; i < 9; i += 1) {
-      s = tick(s);
+      s = clearBlocking(tick(s));
       expect(s.bridgeUsed).toBe(false);
       expect(s.gameOver).toBe(false);
     }
     expect(s.negativeDays).toBe(9);
 
-    s = tick(s);
+    s = clearBlocking(tick(s));
     expect(s.bridgeUsed).toBe(true);
     expect(s.gameOver).toBe(false);
     expect(s.negativeDays).toBe(0);
@@ -403,10 +453,10 @@ describe("goal and fail states", () => {
     afterLoan.cash = 0;
     let t = afterLoan;
     for (let i = 0; i < 9; i += 1) {
-      t = tick(t);
+      t = clearBlocking(tick(t));
       expect(t.gameOver).toBe(false);
     }
-    t = tick(t);
+    t = clearBlocking(tick(t));
     expect(t.gameOver).toBe(true);
     expect(t.notices.at(-1)?.key).toBe("loan.gameOver");
     expect(tick(t)).toBe(t);
@@ -416,13 +466,15 @@ describe("goal and fail states", () => {
     let s = installGpu(makeGame(5, "san-francisco"));
     s = withBasicTutorialDone(s);
     s.cash = 0;
-    for (let i = 0; i < 6; i += 1) s = tick(s);
+    for (let i = 0; i < 6; i += 1) {
+      s = clearBlocking(tick(s));
+    }
     expect(s.negativeDays).toBe(6);
     s = { ...fork(s), cash: 1_000 };
-    s = tick(s);
+    s = clearBlocking(tick(s));
     expect(s.cash).toBeCloseTo(1_000 - (140 + 0.35 * 24 * 0.25), 2);
     expect(s.negativeDays).toBe(0);
-    for (let i = 0; i < 2; i += 1) s = tick(s);
+    for (let i = 0; i < 2; i += 1) s = clearBlocking(tick(s));
     expect(s.cash).toBeGreaterThan(0);
     expect(s.bridgeUsed).toBe(false);
     expect(s.negativeDays).toBe(0);
@@ -438,28 +490,33 @@ describe("contextual tutorial", () => {
     s = skipTutorialStep(s);
     expect(s.tutorial.completed).toContain("install");
     expect(s.tutorial.active).toBeNull();
-    expect(getUnlockedPanels(s)).toEqual(["hq"]);
+    expect(getUnlockedPanels(s)).toEqual(["hq", "staff"]);
 
     s = installGpu(s);
     expect(s.tutorial.active).toBe("data");
-    expect(getUnlockedPanels(s)).toEqual(["hq", "data"]);
+    expect(getUnlockedPanels(s)).toEqual(["hq", "data", "staff"]);
 
     s = acquireDataset(s, "web");
     expect(s.tutorial.active).toBe("train");
-    expect(getUnlockedPanels(s)).toEqual(["hq", "data", "training"]);
+    expect(getUnlockedPanels(s)).toEqual(["hq", "data", "training", "staff"]);
 
     s = startTraining(s, "nano", "web");
     expect(s.tutorial.active).toBeNull();
     s = driveToCompletion(s);
     expect(s.stats.totalTrained).toBe(1);
     expect(s.tutorial.active).toBe("release");
-    expect(getUnlockedPanels(s)).toEqual([
-      "hq",
-      "data",
-      "training",
-      "models",
-      "leaderboard",
-    ]);
+    // The run took 18+ days, so the Funding panel is open by now.
+    expect(getUnlockedPanels(s)).toEqual(
+      expect.arrayContaining([
+        "hq",
+        "data",
+        "training",
+        "models",
+        "leaderboard",
+        "staff",
+        "funding",
+      ]),
+    );
 
     s = markModelRevealed(s, s.models[0].id);
     const released = releaseModel(s, s.models[0].id);

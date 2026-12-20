@@ -5,9 +5,16 @@ import type { FundingOffer, GameState, PanelId } from "./types";
 export type BlockingModal =
   | "gameover"
   | "decision"
+  | "incident"
+  | "poach"
+  | "prospect"
+  | "worldEvent"
+  | "coup"
+  | "acquisition"
   | "reveal"
   | "goal"
-  | "funding";
+  | "funding"
+  | "ending";
 
 const PANEL_ORDER: readonly PanelId[] = [
   "hq",
@@ -16,6 +23,8 @@ const PANEL_ORDER: readonly PanelId[] = [
   "models",
   "pricing",
   "leaderboard",
+  "staff",
+  "funding",
 ];
 
 export function getPendingFundingOffer(
@@ -37,9 +46,16 @@ export function getOfferDaysLeft(state: GameState, offer: FundingOffer): number 
 export function getBlockingModal(state: GameState): BlockingModal | null {
   if (state.gameOver) return "gameover";
   if (state.activeRun?.pendingDecision) return "decision";
+  if (state.pendingIncident) return "incident";
+  if (state.pendingPoach) return "poach";
+  if (state.pendingProspect) return "prospect";
+  if (state.world.pendingEvent) return "worldEvent";
+  if (state.pendingCoup) return "coup";
+  if (state.pendingAcquisition) return "acquisition";
   if (getUnrevealedModel(state)) return "reveal";
   if (state.goal.reached && !state.goal.summarySeen) return "goal";
   if (getPendingFundingOffer(state)) return "funding";
+  if (state.ending !== null && !state.endingSeen) return "ending";
   return null;
 }
 
@@ -63,6 +79,15 @@ export function isPanelUnlocked(state: GameState, panel: PanelId): boolean {
       return isPricingUnlocked(state);
     case "leaderboard":
       return state.leaderboardUnlocked;
+    case "staff":
+      return true;
+    case "funding":
+      return (
+        state.fundingOffers.length > 0 ||
+        state.stats.fundingRaised > 0 ||
+        state.stats.pitches > 0 ||
+        state.day >= 5
+      );
   }
 }
 

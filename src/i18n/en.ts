@@ -49,6 +49,118 @@ const notices = {
   "notice.models.servingChanged": "Free-tier serving model changed.",
   "notice.leaderboard.unlocked":
     "ClosedAI shipped a new model. The leaderboard is live.",
+  "notice.staff.hired":
+    "New hire on board. Salary {salary}/day, recruiting fee {fee}.",
+  "notice.staff.fired": "Team member let go. Payroll is lower.",
+  "notice.staff.poachMatched":
+    "Counter-offer accepted. Salary is now {salary}/day, effect −{pct}%.",
+  "notice.staff.poached":
+    "A rival poached a team member. Their effect is gone.",
+  "notice.incident.triggered":
+    "Incident! Your model messed up. Respond before users lose more trust.",
+  "notice.incident.postmortem":
+    "Postmortem published. Cost {cost}, trust +{trust}, hype −5.",
+  "notice.incident.denied": "No comment. The story did not leak.",
+  "notice.incident.leak": "The cover-up leaked. Trust −{trust} more.",
+  "notice.cloud.rented":
+    "Rented {units} cloud compute-day(s). Cloud bill now {cost}/day.",
+  "notice.cloud.canceled":
+    "Cloud rental reduced. Cloud bill now {cost}/day.",
+  "notice.regions.dcBuilt":
+    "Data center built for {cost}. Local users now get low latency.",
+  "notice.rivals.release": "{lab} shipped a new model. Score {score}.",
+  "notice.rivals.passedYou":
+    "{lab} passed you with a {score} model. Hype −{hype}.",
+  "notice.rivals.priceCut":
+    "{lab} cut {segment} prices. Conversion −{pct}% for {days} days.",
+  "notice.rivals.priceMatched":
+    "Price matched. {pct}% lower for {days} days.",
+  "notice.rivals.priceHeld":
+    "You held your price. Conversion takes the hit.",
+  "notice.rivals.poach":
+    "{lab} wants one of your people. Offered salary {salary}/day.",
+  "notice.rivals.openDc":
+    "{lab} opened a data center. Your growth there slows until you answer.",
+  "notice.rivals.openWeights":
+    "{lab} released open weights. Hype −10, Free growth −{pct}% for {days} days.",
+  "notice.rivals.weightsShipped":
+    "You shipped open weights. Trust +{trust}, Hype +{hype}.",
+  "notice.redteam.done":
+    "Red team eval done for {cost}. True capability revealed. Gap {gap}.",
+  "notice.funding.pitched":
+    "You pitched early. Smaller check, more equity.",
+  "notice.funding.kpiHit":
+    "Promise kept. Board trust +{trust}, next round cash +25%.",
+  "notice.funding.kpiMiss":
+    "Promise missed. Board trust −{trust}. Next round is a down round.",
+  "notice.funding.ipo": "You rang the bell. IPO raised {amount}.",
+  "notice.enterprise.signed":
+    "{client} signed a contract worth {value}.",
+  "notice.enterprise.walked":
+    "{client} walked away. Your +{pct}% counter was too greedy.",
+  "notice.enterprise.declined": "You declined {client}.",
+  "notice.enterprise.renewed":
+    "{client} renewed at 80% of the original rate.",
+  "notice.enterprise.ended":
+    "{client} contract ended. They may renegotiate later.",
+  "notice.enterprise.voided":
+    "{client} voided the renewal. Trust was too low.",
+  "notice.enterprise.churned":
+    "{client} churned. Trust was too low.",
+  "notice.business.unlocked":
+    "Business is open. Companies can buy seats.",
+  "notice.world.chipShortage":
+    "Chip shortage: GPU prices +{pct}% for {days} days.",
+  "notice.world.exportControls":
+    "Export controls: T4 and T5 chips are blocked in {region} for {days} days.",
+  "notice.world.heatWave":
+    "Heat wave: ambient +{bonus}°C for {days} days.",
+  "notice.world.dataLawsuit":
+    "Data lawsuit over web-crawl data. Trust −{trust}. Fine up to {fine}.",
+  "notice.world.gridOutage":
+    "{region} is offline for {days} days. Choose what to sacrifice.",
+  "notice.world.chipOver":
+    "Chip shortage is over. GPU prices are back to normal.",
+  "notice.world.exportOver":
+    "Export controls lifted. T4 and T5 are buyable again.",
+  "notice.world.heatWaveOver":
+    "Heat wave is over. Ambient temperatures are back to normal.",
+  "notice.world.lawsuitWon":
+    "You won in court. Trust +{trust}, no fine.",
+  "notice.world.lawsuitLost": "You lost in court. Fine {fine} paid.",
+  "notice.world.lawsuitSettled": "You settled the lawsuit for {fine}.",
+  "notice.world.stockUp":
+    "Bought one T2 at the shortage price of {price}.",
+  "notice.world.throttled": "One GPU switched off to cut the heat.",
+  "notice.board.coup":
+    "The board has lost faith and moves to take control.",
+  "notice.board.stepAside":
+    "You stepped aside. The lab runs safe for {days} days.",
+  "notice.board.stepAsideDone":
+    "You are back in control. Board trust resets to 45.",
+  "notice.board.promise":
+    "You promised the board a hard target in {days} days.",
+  "notice.board.promiseHit":
+    "Promise kept. The board backs you again.",
+  "notice.board.promiseMiss":
+    "Promise missed. The board forces a sale.",
+  "notice.board.fightWon":
+    "You won the board vote. Board trust is 55.",
+  "notice.board.fightLost":
+    "You lost the board vote. A forced acquisition offer is on the table.",
+  "notice.board.disappointment":
+    "The board noticed the disappointment. Board trust −{trust}.",
+  "notice.acquisition.offer":
+    "An acquisition offer is on the table: {amount}.",
+  "notice.acquisition.accepted":
+    "You sold the lab for {amount}. Sandbox mode is on.",
+  "notice.acquisition.refused":
+    "You refused the acquisition. Back to work.",
+  "notice.ppa.started":
+    "Nuclear PPA construction started. Power gets cheap in {days} days.",
+  "notice.ppa.complete":
+    "Nuclear PPA is live. Power tariff × 0.3 in every data center.",
+  "notice.stage.up": "Your lab moved up a stage.",
 } as const satisfies Record<`notice.${NoticeKey}`, string>;
 
 const messages = {
@@ -174,6 +286,7 @@ const messages = {
   "nav.data": "Data",
   "nav.training": "Training",
   "nav.models": "Models",
+  "nav.staff": "Staff",
   "nav.primaryAria": "Lab sections",
   "nav.reset": "Reset save",
 
@@ -188,6 +301,9 @@ const messages = {
   "panel.models.title": "Models",
   "panel.models.desc":
     "Trained models wait here. Release one free to put it live.",
+  "panel.staff.title": "Team",
+  "panel.staff.desc":
+    "Hire specialists, watch payroll, and keep trust alive.",
 
   "hq.rent": "Rent",
   "hq.tariff": "Grid",
@@ -293,9 +409,7 @@ const messages = {
   "training.model.medium.tag": "A big brain with a heavy serving load.",
   "training.work": "{work} compute-days",
   "training.weight": "Inference load ×{weight}",
-  "training.minutes": "About {minutes} min at 1×",
 
-  "training.setup.title": "Set up a run",
   "training.setup.model": "Model",
   "training.setup.dataset": "Dataset",
   "training.setup.noDataset": "You need a dataset first.",
@@ -349,8 +463,6 @@ const messages = {
   "training.active.checkins":
     "Two check-ins are scheduled. Each one pauses the game for a decision.",
   "training.active.chartAria": "Live training loss curve",
-  "training.active.chartLoss": "Loss",
-  "training.active.chartProgress": "Progress",
   "training.active.paused":
     "Training is paused for a decision. Answer the dialog to continue.",
 
@@ -383,22 +495,39 @@ const messages = {
   "reveal.aria": "Benchmark reveal",
 
   "funding.eyebrow": "Investor offer",
-  "funding.investor.seed": "An angel investor",
-  "funding.investor.growth": "A seed fund",
-  "funding.investor.scale": "A growth fund",
+  "funding.investor.preseed": "A pre-seed angel",
+  "funding.investor.seed": "A seed fund",
+  "funding.investor.a": "A Series A fund",
+  "funding.investor.b": "A Series B fund",
+  "funding.pitch.preseed":
+    "“I will back the first version. Show me users.”",
   "funding.pitch.seed":
-    "“Five hundred users already. Let me wire you ten grand before someone else does.”",
-  "funding.pitch.growth":
-    "“Two thousand users on a free model. I will fund the next GPU run.”",
-  "funding.pitch.scale":
-    "“Eight thousand users. Here is a check to keep the flywheel spinning.”",
-  "funding.terms": "One-time cash. No equity taken.",
+    "“People pay for this already. Let me fund the next run.”",
+  "funding.pitch.a":
+    "“You have real traction. Time to pour fuel on it.”",
+  "funding.pitch.b":
+    "“Big check for the final push. Show me the frontier.”",
+  "funding.round.preseed": "Pre-seed",
+  "funding.round.seed": "Seed",
+  "funding.round.a": "Series A",
+  "funding.round.b": "Series B",
+  "funding.equityLine": "{pct}% equity",
+  "funding.termsNote":
+    "You sell {pct}% of the company. Your stake drops to about {you}%.",
+  "funding.kpi.title": "Promise to the board",
+  "funding.kpi.users": "Reach {target} users",
+  "funding.kpi.revenue": "Reach {target}/day in revenue",
+  "funding.kpi.score": "Reach a {target} benchmark score",
+  "funding.kpi.deadline": "Within {days} days of signing",
+  "funding.kpi.current": "Today: {current}",
+  "funding.kpi.daysLeft": "{days} days left",
+  "funding.kpi.hit": "Hit: board trust +15, next round cash +25%.",
+  "funding.kpi.miss": "Miss: board trust −20, next round is a down round.",
   "funding.accept": "Accept {amount}",
   "funding.decline": "Decline",
   "funding.parked": "You passed for now. This offer expires in {days} days.",
   "funding.expiresToday": "This offer expires today.",
   "funding.leave": "Leave it",
-  "funding.close": "Close offer",
 
   "models.live.badge": "Live",
   "models.ready.title": "Ready to release",
@@ -575,7 +704,7 @@ const messages = {
     "{pct}% churn on all plans · {days} day(s) left",
   "hype.trust": "Trust {value}",
   "hype.trustNote":
-    "Trust moves only when you break a promise. Its effects arrive in Milestone 3.",
+    "Trust scales churn on every plan: low trust raises it, high trust lowers it.",
 
   "training.allocation.title": "Compute split",
   "training.allocation.share": "{pct}% training",
@@ -598,13 +727,11 @@ const messages = {
   "training.announce.title": "Announce this model early",
   "training.announce.desc":
     "Promise a date: Hype +15 now, +25 if you ship on time. Miss it and users notice.",
-  "training.announce.days": "{days} days",
   "training.announce.button": "Announce in {days}d",
   "training.announce.active":
     "Announcing {model} · due day {day} ({days} left)",
   "training.announce.cancel": "Cancel",
 
-  "models.mini.badge": "Mini",
   "models.mini.name": "{model} Mini",
   "models.distill.button": "Distill mini",
   "models.distill.aria": "Distill a mini of {model}",
@@ -622,10 +749,6 @@ const messages = {
   "models.serving.inUse": "Serving Free",
   "models.serving.aria": "Serve Free with {model}",
   "models.serving.note": "Paid plans always use the flagship.",
-  "models.deprecate.button": "Deprecate",
-  "models.deprecate.aria": "Deprecate {model}",
-  "models.deprecate.warn":
-    "Deprecating the Free model switches Free first and churns 5% once.",
   "models.deprecated.badge": "Deprecated",
   "models.released.title": "Released models",
   "models.released.empty": "Nothing here yet.",
@@ -637,7 +760,7 @@ const messages = {
   "leaderboard.title": "Labs",
   "leaderboard.playerRow": "{name} (you)",
   "leaderboard.note":
-    "Rival scores drift about ±2 per week. Rivals start making moves in Milestone 3.",
+    "Rival scores drift about ±2 per week and jump when a lab ships. Watch the news feed for counter-plays.",
   "leaderboard.reveal.eyebrow": "Leaderboard",
   "leaderboard.reveal.title": "{model} lands at #{rank}.",
   "leaderboard.reveal.desc": "Here is where your lab sits among the rivals.",
@@ -654,6 +777,474 @@ const messages = {
   "tutorial.distill": "Old models can get a lightweight version.",
 
   "reveal.seeLeaderboard": "See leaderboard",
+
+  "tutorial.hire": "You can't do this alone.",
+  "tutorial.incident": "Your model messed up. User trust is dropping.",
+  "tutorial.flywheel": "Your users are your dataset now.",
+  "tutorial.cloud": "Burning out your rack? Rent cloud compute.",
+  "tutorial.region": "Users there are waiting too long.",
+  "tutorial.rival": "Someone just passed you.",
+  "tutorial.poach": "They're after your people.",
+  "tutorial.business": "Companies want seats. Open Business.",
+  "tutorial.enterprise": "One call, one contract. Don't blow it.",
+  "tutorial.funding":
+    "An investor is offering. Read the terms carefully.",
+  "tutorial.kpiMiss": "You missed your promise. The board noticed.",
+
+  "staff.trust.title": "Trust",
+  "staff.trust.value": "{value}/100",
+  "staff.trust.churn": "Churn ×{value} on every plan",
+  "staff.trust.note":
+    "Low trust raises churn. High trust lowers it. Safety staff and postmortems rebuild it.",
+  "staff.payroll": "Payroll",
+  "staff.payrollValue": "{value}/day",
+  "staff.team": "Team {count}/{cap}",
+  "staff.safetyCoverage": "Safety cover {value}%",
+  "staff.hiringFee": "Recruiting fee {fee} per hire",
+  "staff.candidates.title": "Candidates",
+  "staff.candidates.refresh": "New candidates every {days} days",
+  "staff.candidates.empty": "No candidates right now. New ones arrive weekly.",
+  "staff.candidate.quality": "Quality {value}",
+  "staff.candidate.salary": "{value}/day",
+  "staff.candidate.hire": "Hire",
+  "staff.candidate.hireAria": "Hire {role} for {fee} recruiting fee",
+  "staff.candidate.capReached": "Team is full ({cap}).",
+  "staff.candidate.noCash": "Need {fee} for the recruiting fee.",
+  "staff.roster.title": "Your team",
+  "staff.roster.empty": "No staff yet. Hire someone so the lab can grow.",
+  "staff.fire": "Fire",
+  "staff.fireAria": "Fire {role}",
+  "staff.quality": "Quality {value}",
+  "staff.role.researcher": "Researcher",
+  "staff.role.mlEngineer": "ML engineer",
+  "staff.role.dataEngineer": "Data engineer",
+  "staff.role.infra": "Infra / SRE",
+  "staff.role.sales": "Sales",
+  "staff.role.marketing": "Marketing",
+  "staff.role.safety": "Safety",
+  "staff.roleEffect.researcher": "+{value}% model score",
+  "staff.roleEffect.mlEngineer": "+{value}% training speed",
+  "staff.roleEffect.dataEngineer": "+{value} data quality",
+  "staff.roleEffect.infra": "−{value}°C rack temp, shorter outages (cap 2)",
+  "staff.roleEffect.sales": "+{value}% API customer growth",
+  "staff.roleEffect.marketing": "+{value}% user growth",
+  "staff.roleEffect.safety": "−{value}% incident chance, −2 gap",
+  "staff.trait.poachable": "Great but poachable",
+  "staff.trait.benchmarkHacker": "Benchmark hacker",
+  "staff.trait.openSourceVeteran": "Open source veteran",
+  "staff.trait.coaster": "Coaster",
+  "staff.trait.nineNineSix": "9-9-6",
+  "staff.traitDesc.poachable":
+    "+50% effect, +30% salary. Rivals target them.",
+  "staff.traitDesc.benchmarkHacker":
+    "+5 benchmark score, +3 hidden gap on every model.",
+  "staff.traitDesc.openSourceVeteran":
+    "+10 hype when you ship open weights. −50% poach risk.",
+  "staff.traitDesc.coaster": "−30% effect, cheap salary.",
+  "staff.traitDesc.nineNineSix":
+    "+30% effect, +2°C rack temperature.",
+
+  "data.flywheel.title": "Flywheel momentum",
+  "data.flywheel.bonus": "+{value} data quality on the next run",
+  "data.flywheel.optIn": "{pct}% opt-in · {users} users sharing data",
+  "data.flywheel.formula":
+    "Trust lifts opt-in. Every 1,000 opted-in users adds +1 data quality, up to +15.",
+  "data.flywheel.forced": "Force collection",
+  "data.flywheel.forcedDesc":
+    "Opt-in becomes 100% and flywheel ×2. Trust −0.5/day and incident chance +50% while on.",
+  "data.flywheel.forcedWarn":
+    "Forced collection is on: faster flywheel, bleeding trust, higher incident risk.",
+
+  "hq.cloud.title": "Cloud rental",
+  "hq.cloud.desc":
+    "Rent compute for spikes. $15 per compute-day, cancel anytime.",
+  "hq.cloud.owned": "Owned compute",
+  "hq.cloud.rented": "Rented",
+  "hq.cloud.cap": "Cap (2× owned)",
+  "hq.cloud.cost": "Cloud bill {value}/day",
+  "hq.cloud.rent": "Rent +1",
+  "hq.cloud.rentAria": "Rent one cloud compute-day for 15 dollars per day",
+  "hq.cloud.cancel": "Cancel one",
+  "hq.cloud.cancelAll": "Cancel all",
+  "hq.cloud.latencyNote":
+    "Inference served by cloud takes a +10% latency penalty.",
+  "hq.cloud.full": "Rented compute is at the 2× owned cap.",
+  "hq.cloud.costNote":
+    "Owned compute is cheaper over time. Rent is for bursts.",
+  "hq.cloud.none": "No cloud compute rented.",
+
+  "map.layerAria": "Map layer",
+  "map.layer.hq": "HQ",
+  "map.layer.dc": "Data centers",
+  "map.layer.users": "Users",
+  "map.regionPinAria": "{region} data center: {status}, {latency} ms",
+  "map.regionStatus.red": "Latency red",
+  "map.regionStatus.green": "Latency OK",
+  "map.regionStatus.hq": "HQ",
+  "map.regionStatus.owned": "Data center",
+  "map.regionStatus.rival": "Rival data center",
+  "map.regionStatus.buy": "Buy data center",
+  "map.regionHint": "Click a pin to inspect or buy a data center.",
+  "region.title": "Region",
+  "region.tariff": "Grid $/kWh",
+  "region.ambient": "Ambient °C",
+  "region.market": "Market ×",
+  "region.latencyValue": "{ms} ms",
+  "region.users": "Users here",
+  "region.capacity": "Local capacity",
+  "region.demand": "Local demand",
+  "region.buy": "Buy data center",
+  "region.buyAria": "Buy a data center in {region} for {price}",
+  "region.costNote":
+    "$20,000 base + $5,000 for one ready rack (4× T2, CRAC, 4 kW).",
+  "region.bought": "Data center open",
+  "region.homeNote": "Your HQ rack serves this region.",
+  "region.redNote": "No local data center: users here wait 2× longer.",
+  "region.redOverload": "Local capacity is full. Add compute here.",
+  "region.rivalNote":
+    "A rival is here. Your growth in this region is 30% slower until you build.",
+  "region.noCash": "Need {price} in cash.",
+  "region.benefit":
+    "Build here to turn latency green and lift growth by a market-weighted bonus.",
+  "region.close": "Close region panel",
+  "region.rackSummary": "Rack: {compute} compute · {kw} kW · {temp}°C",
+  "region.status.green": "Latency OK",
+  "region.status.red": "Latency red",
+
+  "models.prerelease.title": "Pre-release checks",
+  "models.prerelease.benchmark": "Projected benchmark",
+  "models.prerelease.redteam": "Red team eval",
+  "models.prerelease.cost":
+    "Costs {cost} (10% of training work as compute)",
+  "models.prerelease.run": "Run red team eval",
+  "models.prerelease.done": "Red team done",
+  "models.prerelease.true": "True capability",
+  "models.prerelease.gap": "Hidden gap {value}",
+  "models.prerelease.hidden":
+    "Hidden. Run red team eval or release blind.",
+  "models.prerelease.noCash": "Need {cost} in cash.",
+  "models.prerelease.safety": "Post-training safety split",
+  "models.prerelease.safety.capability": "Capability",
+  "models.prerelease.safety.balanced": "Balanced",
+  "models.prerelease.safety.safety": "Safety first",
+  "models.prerelease.safetyNote":
+    "More safety shrinks the hidden gap, up to 0.2 points.",
+  "models.prerelease.note":
+    "Benchmark is the public score. True capability drives incidents and retention.",
+
+  "models.retire": "Retire",
+  "models.retire.aria": "Retire {model}",
+  "models.retire.title": "Retire {model}?",
+  "models.retire.desc": "Retiring removes it for good. Users notice.",
+  "models.retire.saves": "Saves {value} compute/day",
+  "models.retire.savesNone": "Saves no compute (it was not draining)",
+  "models.retire.costTrust": "Trust −5",
+  "models.retire.costChurn":
+    "One-time 5% churn on plans it served",
+  "models.retire.costNoChurn": "No churn: it never served a plan",
+  "models.retire.confirm": "Retire model",
+  "models.retire.cancel": "Keep model",
+  "models.retire.needReassign":
+    "Serving Free. Assign another model to Free first.",
+
+  "news.title": "News",
+  "news.empty": "Quiet for now. Rivals are watching.",
+  "news.day": "Day {day}",
+  "news.openAria": "Open news: {text}",
+  "news.hook": "Open counter-play",
+  "news.release": "{lab} shipped a model. Score {score}.",
+  "news.release.passed": "{lab} passed you with a {score} model.",
+  "news.priceCut":
+    "{lab} cut {plan} prices. Conversion −{pct}% for {days} days.",
+  "news.openDc": "{lab} opened a data center in {region}.",
+  "news.poach": "{lab} wants your {role}. Salary +30%.",
+  "news.openWeights":
+    "{lab} released open weights. Free growth −{pct}% for {days} days.",
+
+  "rival.dialog.eyebrow": "Rival move",
+  "rival.close": "Close",
+  "rival.contract": "Contract: {days} day(s) left",
+  "rival.release.title": "{lab} released a model",
+  "rival.release.desc":
+    "{lab} scored {score} on the benchmark. Announce or release faster to answer.",
+  "rival.release.openTraining": "Open Training",
+  "rival.release.ride": "Ride it out",
+  "rival.price.title": "{lab} cut {plan} prices",
+  "rival.price.desc":
+    "Their {plan} offer is cheaper now. Conversion −{pct}% for {days} days unless you match.",
+  "rival.price.match": "Match price (−{pct}% for {days} days)",
+  "rival.price.hold": "Hold price",
+  "rival.price.matched":
+    "You matched. Margin is lower for {days} more day(s).",
+  "rival.price.held": "You held. Conversion is down for {days} more day(s).",
+  "rival.price.expired": "This price war is over.",
+  "rival.openDc.title": "{lab} opened a data center in {region}",
+  "rival.openDc.desc":
+    "Your growth in {region} is slower until you build there.",
+  "rival.openDc.open": "Open region on map",
+  "rival.openDc.ignore": "Not now",
+  "rival.openDc.answered":
+    "You have a data center there. The threat is answered.",
+  "rival.poach.title": "{lab} wants your {role}",
+  "rival.poach.desc":
+    "They offered {salary}/day. Match to keep them, but morale costs 5% of their effect.",
+  "rival.poach.current": "Current salary {salary}/day",
+  "rival.poach.match": "Match {salary}/day",
+  "rival.poach.lose": "Let them go",
+  "rival.poach.gone": "This offer is already settled.",
+  "rival.weights.title": "{lab} released open weights",
+  "rival.weights.desc":
+    "Hype −10 and Free growth −{pct}% for {days} days while the wave lasts.",
+  "rival.weights.ship":
+    "Ship your own open weights (+10 trust, +10 hype)",
+  "rival.weights.ride": "Ride it out",
+  "rival.weights.expired": "This open-weights wave has passed.",
+  "rival.plan.plus": "Plus",
+  "rival.plan.pro": "Pro",
+  "rival.plan.api": "API",
+
+  "incident.eyebrow": "Incident",
+  "incident.title.jailbreak": "Jailbreak went viral",
+  "incident.desc.jailbreak":
+    "Users got the model to say things it should not. Trust −10, Free users −5%.",
+  "incident.title.hallucination": "Severe hallucination",
+  "incident.desc.hallucination":
+    "The model invented dangerous advice. Trust −10.",
+  "incident.title.lawsuit": "Data lawsuit",
+  "incident.desc.lawsuit":
+    "A rights holder sued over training data. Trust −15, fine $5,000.",
+  "incident.title.outage": "Outage",
+  "incident.desc.outage":
+    "The model was down for {hours} hour(s). Trust −{trust}.",
+  "incident.postmortem": "Publish a postmortem",
+  "incident.postmortemEffect":
+    "+5 trust back, costs $1,000, hype −5",
+  "incident.deny": "Deny it",
+  "incident.denyEffect":
+    "30% chance the story leaks: trust −10 more",
+
+  "plan.priceWar.matched":
+    "Price war: −{pct}% price for {days} more day(s).",
+  "plan.priceWar.unmatched":
+    "Price war: conversion −{pct}% for {days} more day(s).",
+
+  "hud.burnTitle":
+    "Net/day includes {payroll}/day payroll and {cloud}/day cloud rental.",
+  "hud.payrollChip": "Payroll {value}/d",
+"hud.equity": "You",
+  "hud.equityValue": "{pct}%",
+  "hud.equityTitle": "You own {pct}% of the company.",
+
+  "stage.garage": "Garage lab",
+  "stage.startup": "Startup",
+  "stage.scaleUp": "Scale-up",
+  "stage.frontier": "Frontier lab",
+  "stage.ipo": "Public company",
+
+  "nav.funding": "Funding",
+  "panel.funding.title": "Funding",
+  "panel.funding.desc":
+    "Rounds, promises to the board, equity, and the road to IPO.",
+  "funding.panel.equity": "You own",
+  "funding.panel.board": "Board trust",
+  "funding.panel.valuation": "Valuation",
+  "funding.panel.stage": "Stage",
+  "funding.panel.round": "Current round",
+  "funding.panel.allRounds": "All funding rounds are closed.",
+  "funding.panel.noOffer":
+    "No offer on the table. Wait for a milestone, or pitch early.",
+  "funding.panel.pitch": "Pitch early",
+  "funding.panel.pitchNote":
+    "Early money is smaller: cash × 0.8, equity ask × 1.25.",
+  "funding.panel.pitchAria": "Pitch the current round early",
+  "funding.panel.activeKpi": "Active promise",
+  "funding.panel.kpiHit": "Promise kept.",
+  "funding.panel.kpiMiss": "Promise missed.",
+  "funding.panel.history": "Rounds closed",
+  "funding.panel.historyRow": "{round} · {amount} · {pct}% equity",
+  "funding.panel.ipoTitle": "IPO",
+  "funding.panel.ipoValuation": "Valuation ≥ {target}",
+  "funding.panel.ipoRevenue": "Daily revenue ≥ {target}",
+  "funding.panel.ipoTrust": "Trust ≥ {target}",
+  "funding.panel.ipoMood":
+    "Market mood ×{mood} · raise about {amount}",
+  "funding.panel.ipoButton": "Go public",
+  "funding.panel.ipoReady":
+    "Ready when you are. The raise swings ±30% with market mood.",
+  "funding.panel.ipoLocked": "Meet all three targets to go public.",
+  "funding.panel.ipoDone": "You are a public company.",
+  "funding.panel.ipoSandbox": "Acquired labs do not go public.",
+
+  "plan.business.name": "Business",
+  "plan.business.tag": "Teams buy seats. Sales-led, low churn.",
+  "plan.business.price": "Price per seat / month",
+  "plan.business.seats": "Seats",
+  "plan.business.growth":
+    "Seat growth {growth}/day from your Sales team and trust (×{mult} of 4× Free compute per seat).",
+  "plan.business.locked":
+    "Hidden until you hire one Sales staff and reach 3,000 users.",
+  "plan.enterprise.name": "Enterprise",
+  "plan.enterprise.tag":
+    "Negotiated contracts. Highest margin, private deployment available.",
+  "plan.enterprise.locked":
+    "Hidden until trust ≥ 70 and two Sales hires.",
+  "plan.enterprise.contracts": "Contracts",
+  "plan.enterprise.revenue": "Revenue / day",
+  "plan.enterprise.cost": "Compute cost / day",
+  "plan.enterprise.margin": "Margin / day",
+  "plan.enterprise.reserved": "Dedicated compute",
+  "plan.enterprise.reservedValue": "{value} compute",
+  "plan.enterprise.none":
+    "No contracts yet. Prospects arrive when you qualify.",
+  "plan.enterprise.daysLeft": "{days}d left",
+  "plan.enterprise.renewed": "Renewed",
+  "plan.enterprise.private": "Private deploy",
+  "plan.enterprise.churnNote":
+    "Trust below 65 voids renewals. Trust below 70 risks churn.",
+
+  "prospect.eyebrow": "Enterprise prospect",
+  "prospect.title": "{client} wants a contract",
+  "prospect.desc":
+    "Ninety days. {value} for the first term. They can walk if you get greedy.",
+  "prospect.offer": "Offer",
+  "prospect.private": "Private deployment",
+  "prospect.privateNote":
+    "+40% contract value. Reserves {compute} compute-days, outside the shared pool.",
+  "prospect.counter": "Counter +{pct}%",
+  "prospect.counterRisk": "{chance}% chance they walk away.",
+  "prospect.accept": "Sign {value}",
+  "prospect.decline": "Decline",
+  "prospect.daily": "Pays {value}/day for {days} days.",
+  "prospect.terms":
+    "Auto-renews once at 80% if trust stays ≥ 65, then must be renegotiated.",
+
+  "world.eyebrow": "World event",
+  "world.chip.title": "Chip shortage",
+  "world.chip.desc":
+    "GPU prices are +{pct}% for {days} days. Buy early, rent cloud, or wait it out.",
+  "world.chip.stockUp": "Stock up: buy a T2 for {price}",
+  "world.chip.rideOut": "Ride it out",
+  "world.export.title": "Export controls",
+  "world.export.desc":
+    "T4 and T5 chips are blocked in {region} for {days} days. Diversify regions or downgrade your plans.",
+  "world.export.ack": "Ride it out",
+  "world.export.note": "T4 and T5 stay unbuyable while controls last.",
+  "world.heat.title": "Heat wave",
+  "world.heat.desc":
+    "Ambient +{bonus}°C in {regions} for {days} days. Throttle a GPU, buy cooling, or shift load.",
+  "world.heat.throttle": "Throttle one GPU",
+  "world.heat.rideOut": "Ride it out",
+  "world.lawsuit.title": "Data lawsuit",
+  "world.lawsuit.desc":
+    "Your web-crawl data trained a live model. Trust −{trust}. Settle for {fine}, or fight for a 50/50 shot at +5 trust.",
+  "world.lawsuit.settle": "Settle for {fine}",
+  "world.lawsuit.fight": "Fight in court",
+  "world.lawsuit.risk":
+    "50% win: +5 trust, no fine · 50% loss: pay {fine}",
+  "world.outage.title": "Grid outage",
+  "world.outage.desc":
+    "{region} is offline for {days} days. Choose what takes the hit.",
+  "world.outage.free": "Sacrifice Free",
+  "world.outage.freeNote": "Free growth halts for the outage.",
+  "world.outage.api": "Sacrifice API",
+  "world.outage.apiNote": "API customers churn 20% once.",
+  "world.chip.label": "Chip prices +{pct}% · {days}d left",
+  "world.export.label": "Export controls · {days}d left",
+  "world.heat.label": "Heat wave +{bonus}°C · {days}d left",
+  "world.outage.label": "Grid outage · {days}d left",
+
+  "coup.eyebrow": "Board coup",
+  "coup.title": "The board has lost faith",
+  "coup.desc":
+    "Board trust is {trust}. The board moves to take control. Choose how you answer.",
+  "coup.stepAside": "Step aside",
+  "coup.stepAsideNote":
+    "Lose control for {days} days. The lab runs safe: slider at 50%, no announcements. Then you return with trust {trust}.",
+  "coup.promise": "Promise targets",
+  "coup.promiseNote":
+    "Hard KPI: {kpi} in {days} days. Hit it: trust {hit}. Miss it: a forced acquisition offer only.",
+  "coup.fight": "Fight",
+  "coup.fightNote":
+    "{chance}% chance to win. Win: trust {win}. Lose: a forced acquisition offer.",
+  "coup.kpi.users": "reach {target} users",
+  "coup.kpi.revenue": "reach {target}/day in revenue",
+  "coup.kpi.score": "reach a {target} benchmark score",
+
+  "acquisition.eyebrow": "Acquisition offer",
+  "acquisition.title": "{buyer} offers to buy the lab",
+  "acquisition.buyer": "A strategic buyer",
+  "acquisition.desc":
+    "Cash out for {amount} and keep playing as a sandbox. The ending will be “Safe”, not the best one.",
+  "acquisition.descForced":
+    "The board forced this offer. Cash out for {amount} and keep playing as a sandbox, or refuse and keep fighting.",
+  "acquisition.accept": "Accept {amount}",
+  "acquisition.refuse": "Refuse and keep fighting",
+
+  "ending.eyebrow": "Ending",
+  "ending.title.smartest": "The smartest lab in the world",
+  "ending.desc.smartest":
+    "Your flagship tops the leaderboard. Benchmarks bow to you.",
+  "ending.title.profitable": "The most profitable lab",
+  "ending.desc.profitable":
+    "Thin costs, fat margins. The market rewards your discipline.",
+  "ending.title.trusted": "The most trusted lab",
+  "ending.desc.trusted":
+    "Safety first, and it paid. Enterprises and users trust you with the keys.",
+  "ending.title.safe": "Safe",
+  "ending.desc.safe":
+    "You sold the lab. It is not the best ending, but nobody went home empty-handed.",
+  "ending.stats.models": "Models shipped",
+  "ending.stats.peakUsers": "Peak users",
+  "ending.stats.revenue": "Total revenue",
+  "ending.stats.incidents": "Incidents",
+  "ending.stats.days": "Days",
+  "ending.stats.equity": "Your equity",
+  "ending.stats.raised": "IPO raised",
+  "ending.continue": "Keep playing",
+  "ending.sandbox":
+    "Sandbox mode: the market is yours to play with. No more endings.",
+
+  "ppa.title": "Nuclear PPA",
+  "ppa.locked": "Unlocks at the Frontier lab stage.",
+  "ppa.desc":
+    "{cost} · {days}-day build · power tariff × {factor} in every data center, for good. It also unlocks T5 chips.",
+  "ppa.start": "Start PPA for {cost}",
+  "ppa.needCash": "Need {cost} in cash.",
+  "ppa.building": "Building. Ready on day {day}.",
+  "ppa.active": "Active. Power is cheap for good.",
+  "ppa.bill": "Power bill {current}/day → {after}/day with the PPA.",
+  "ppa.t5Locked": "Needs active PPA",
+  "ppa.badge": "PPA",
+
+  "gpu.t3.name": "T3 datacenter",
+  "gpu.t3.tag": "Serious compute per slot.",
+  "gpu.t4.name": "T4 rack cluster",
+  "gpu.t4.tag": "Dense, efficient, pricey.",
+  "gpu.t5.name": "T5 custom chip",
+  "gpu.t5.tag": "Needs the PPA. Massive compute per kW.",
+  "gpu.blockedExport": "Blocked by export controls",
+
+  "news.world.chipShortage":
+    "Chip shortage: GPU prices +{pct}% for {days} days.",
+  "news.world.exportControls":
+    "Export controls: T4 and T5 blocked in {region} for {days} days.",
+  "news.world.heatWave":
+    "Heat wave: +{bonus}°C in {region} for {days} days.",
+  "news.world.dataLawsuit":
+    "Data lawsuit over web-crawl training data. Fine up to {fine}.",
+  "news.world.gridOutage":
+    "Grid outage: {region} offline for {days} days.",
+  "news.stage": "Your lab is now a {stage}.",
+  "news.ipo": "You rang the bell. IPO raised {amount}.",
+  "news.ppa": "Nuclear PPA is live. Cheap power for every rack.",
+  "news.coup": "The board moves against the founder.",
+  "news.world.eyebrow": "World",
+
+  "lang.label": "Language",
+  "lang.en": "English",
+  "lang.id": "Bahasa Indonesia",
+  "lang.aria": "Switch language",
+
   ...notices,
 } as const;
 

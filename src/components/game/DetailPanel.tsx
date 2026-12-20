@@ -2,10 +2,12 @@
 
 import { X } from "@phosphor-icons/react";
 import { DataPanel } from "@/components/data/DataPanel";
+import { FundingPanel } from "@/components/funding/FundingPanel";
 import { HqPanel } from "@/components/hq/HqPanel";
 import { LeaderboardPanel } from "@/components/leaderboard/LeaderboardPanel";
 import { ModelsPanel } from "@/components/models/ModelsPanel";
 import { PricingPanel } from "@/components/pricing/PricingPanel";
+import { StaffPanel } from "@/components/staff/StaffPanel";
 import { TrainingPanel } from "@/components/training/TrainingPanel";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,11 +33,16 @@ const PANEL_COPY: Record<PanelId, { title: MessageKey; desc: MessageKey }> = {
   hq: { title: "panel.hq.title", desc: "panel.hq.desc" },
   data: { title: "panel.data.title", desc: "panel.data.desc" },
   training: { title: "panel.training.title", desc: "panel.training.desc" },
+  staff: { title: "panel.staff.title", desc: "panel.staff.desc" },
   models: { title: "panel.models.title", desc: "panel.models.desc" },
   pricing: { title: "panel.pricing.title", desc: "panel.pricing.desc" },
   leaderboard: {
     title: "panel.leaderboard.title",
     desc: "panel.leaderboard.desc",
+  },
+  funding: {
+    title: "panel.funding.title",
+    desc: "panel.funding.desc",
   },
 };
 
@@ -45,6 +52,8 @@ function PanelContent({ panel }: { panel: PanelId }) {
   if (panel === "training") return <TrainingPanel />;
   if (panel === "models") return <ModelsPanel />;
   if (panel === "pricing") return <PricingPanel />;
+  if (panel === "staff") return <StaffPanel />;
+  if (panel === "funding") return <FundingPanel />;
   return <LeaderboardPanel />;
 }
 

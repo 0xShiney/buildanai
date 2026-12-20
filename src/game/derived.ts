@@ -1,14 +1,29 @@
 import { BALANCE } from "../data/balance";
 import { getCity, type City } from "../data/cities";
 import { getGpuTier } from "../data/gpus";
+import { CLOUD_RENTAL } from "../data/m3";
+import { PPA } from "../data/m4";
 import { getModelTier } from "../data/models";
+import { getCloudCap, getCloudDailyCost, getEffectiveCloudCompute } from "./cloud";
 import { getPlanEconomy } from "./economy";
+import {
+  getTotalDataCenterCompute,
+  getTotalFixedDailyCost,
+} from "./infrastructure";
+import { getCoolingKCooling } from "./infrastructure";
 import { EPSILON } from "./rng";
 import {
   getComputeDrain,
   getFreeServingModel,
   getLiveModel,
 } from "./serving";
+import {
+  getInfraCoolingC,
+  getMlSpeedBonus,
+  getPayroll,
+  getStaffHeatC,
+} from "./staff";
+import { getRegionAmbientBonus, isHqOffline } from "./world";
 import type { CoolingId, GameState, GpuInstance, ModelRecord } from "./types";
 
 export interface Metrics {
@@ -30,9 +45,17 @@ export interface Metrics {
   throttled: boolean;
   dailyRent: number;
   dailyElectricityCost: number;
+  /** Fixed rack cost (HQ + purchased data centers). */
   dailyCost: number;
-  dailyRevenue: number;
+  /** Variable serving compute cost. */
   dailyComputeCost: number;
+  /** Payroll for all staff. */
+  payrollCost: number;
+  /** Rented cloud compute cost. */
+  cloudCost: number;
+  /** All daily costs: fixed + variable compute + payroll + cloud. */
+  totalCostPerDay: number;
+  dailyRevenue: number;
   netPerDay: number;
   runwayDays: number;
   liveModel: ModelRecord | undefined;
@@ -44,7 +67,21 @@ export interface Metrics {
   inferenceShare: number;
   /** Compute units lost to idle released models. */
   drain: number;
+  /** Compute reserved for private Enterprise deployments. */
+  reservedCompute: number;
   inferenceCompute: number;
+  /** Home-region inference capacity (HQ rack only). */
+  homeInferenceCompute: number;
+  /** HQ rack compute after heat/breaker. */
+  hqRawCompute: number;
+  hqEffectiveCompute: number;
+  /** Purchased data center compute. */
+  dataCenterCompute: number;
+  /** Rented cloud compute in the pool. */
+  cloudCompute: number;
+  cloudCap: number;
+  /** True when rented cloud is serving part of inference. */
+  cloudServingInference: boolean;
   demand: number;
   utilization: number;
   overloaded: boolean;
@@ -54,7 +91,7 @@ export interface Metrics {
 }
 
 export function getCoolingK(cooling: CoolingId): number {
-  return cooling === "crac" ? BALANCE.cooling.cracK : BALANCE.cooling.fanK;
+  return getCoolingKCooling(cooling);
 }
 
 export function getTotalKW(state: GameState): number {
@@ -71,10 +108,15 @@ export function getRawCompute(state: GameState): number {
   );
 }
 
+/** HQ ambient temperature including active heat waves in the home region. */
 export function getTemperatureC(state: GameState): number {
+  const city = getCity(state.company.cityId);
   return (
-    getCity(state.company.cityId).ambientC +
-    getTotalKW(state) * getCoolingK(state.rack.cooling)
+    city.ambientC +
+    getRegionAmbientBonus(state, city.continent) +
+    getTotalKW(state) * getCoolingK(state.rack.cooling) -
+    getInfraCoolingC(state) +
+    getStaffHeatC(state)
   );
 }
 
@@ -97,8 +139,9 @@ export function getDailyCosts(state: GameState): {
   total: number;
 } {
   const city = getCity(state.company.cityId);
+  const factor = state.ppaStatus === "active" ? PPA.tariffFactor : 1;
   const rent = city.rent;
-  const electricity = getTotalKW(state) * 24 * city.tariff;
+  const electricity = getTotalKW(state) * 24 * city.tariff * factor;
   return { rent, electricity, total: rent + electricity };
 }
 
@@ -118,10 +161,15 @@ export function getMetrics(state: GameState): Metrics {
   const installed = rack.gpus;
   const enabledGpus = installed.filter((gpu) => gpu.enabled);
   const totalKW = getTotalKW(state);
-  const rawCompute = getRawCompute(state);
+  const hqRawCompute = getRawCompute(state);
   const powerCapacityKW = rack.powerCapacityKW;
   const coolingK = getCoolingK(rack.cooling);
-  const temperatureC = city.ambientC + totalKW * coolingK;
+  const temperatureC =
+    city.ambientC +
+    getRegionAmbientBonus(state, city.continent) +
+    totalKW * coolingK -
+    getInfraCoolingC(state) +
+    getStaffHeatC(state);
 
   const deadByTemp = temperatureC >= BALANCE.heat.shutdownAtC - EPSILON;
   const shutdown = rack.rackShutdown || deadByTemp;
@@ -133,9 +181,17 @@ export function getMetrics(state: GameState): Metrics {
     computeFactor = overheated ? BALANCE.heat.throttleFactor : 1;
   }
   const throttled = breakerOk && !shutdown && overheated;
-  const effectiveCompute = rawCompute * computeFactor;
+  const hqOffline = isHqOffline(state);
+  const hqEffectiveCompute = hqOffline ? 0 : hqRawCompute * computeFactor;
+  const dataCenterCompute = getTotalDataCenterCompute(state);
+  const cloudCompute = getEffectiveCloudCompute(state);
+  const effectiveCompute = hqEffectiveCompute + dataCenterCompute + cloudCompute;
 
   const liveModel = getLiveModel(state);
+  const economy = getPlanEconomy(state);
+  const reservedCompute = liveModel ? economy.enterprise.demand : 0;
+  const availableCompute = Math.max(0, effectiveCompute - reservedCompute);
+
   const isTraining = state.activeRun !== null;
   let trainingShare = 0;
   let inferenceShare = 0;
@@ -152,20 +208,28 @@ export function getMetrics(state: GameState): Metrics {
   }
 
   const drain = liveModel ? getComputeDrain(state) : 0;
-  const economy = getPlanEconomy(state);
   const inferenceCompute = Math.max(
     0,
-    effectiveCompute * inferenceShare - drain,
+    availableCompute * inferenceShare - drain,
   );
+  const homeAvailable = Math.max(0, hqEffectiveCompute - reservedCompute);
+  const homeInferenceCompute = Math.max(
+    0,
+    homeAvailable * inferenceShare - drain,
+  );
+  const sharedDemand = economy.sharedDemand;
   const demand = economy.totalDemand;
-  const overloaded = demand > inferenceCompute + EPSILON;
+  const overloaded =
+    sharedDemand > inferenceCompute + EPSILON ||
+    reservedCompute > effectiveCompute + EPSILON;
+  const cloudServingInference =
+    cloudCompute > EPSILON && Boolean(liveModel) && inferenceShare > EPSILON;
 
   let utilization = 0;
   if (demand > EPSILON) {
+    const capacity = inferenceCompute + reservedCompute;
     utilization =
-      inferenceCompute <= EPSILON
-        ? Number.POSITIVE_INFINITY
-        : demand / inferenceCompute;
+      capacity <= EPSILON ? Number.POSITIVE_INFINITY : demand / capacity;
   }
 
   let latencyMs = 0;
@@ -184,17 +248,25 @@ export function getMetrics(state: GameState): Metrics {
           Math.min(1, utilization) * BALANCE.latency.utilMs,
       );
     }
+    if (cloudServingInference) {
+      latencyMs = Math.round(latencyMs * (1 + CLOUD_RENTAL.inferenceLatencyPenalty));
+    }
   }
 
+  const tariffFactor = state.ppaStatus === "active" ? PPA.tariffFactor : 1;
   const dailyRent = city.rent;
-  const dailyElectricityCost = totalKW * 24 * city.tariff;
-  const dailyCost = dailyRent + dailyElectricityCost;
+  const dailyElectricityCost = totalKW * 24 * city.tariff * tariffFactor;
+  const dailyCost = getTotalFixedDailyCost(state);
+  const payrollCost = getPayroll(state);
+  const cloudCost = getCloudDailyCost(state);
   const dailyRevenue = economy.totalRevenue;
   const dailyComputeCost = Math.max(
     0,
     economy.totalComputeCost - dailyCost,
   );
-  const netPerDay = dailyRevenue - economy.totalComputeCost;
+  const totalCostPerDay =
+    dailyCost + dailyComputeCost + payrollCost + cloudCost;
+  const netPerDay = dailyRevenue - totalCostPerDay;
   const runwayDays = getRunwayDaysFrom(state.cash, netPerDay);
 
   return {
@@ -204,7 +276,7 @@ export function getMetrics(state: GameState): Metrics {
     totalKW,
     powerCapacityKW,
     powerHeadroomKW: powerCapacityKW - totalKW,
-    rawCompute,
+    rawCompute: hqRawCompute + dataCenterCompute,
     computeFactor,
     effectiveCompute,
     coolingK,
@@ -218,8 +290,11 @@ export function getMetrics(state: GameState): Metrics {
     dailyRent,
     dailyElectricityCost,
     dailyCost,
-    dailyRevenue,
     dailyComputeCost,
+    payrollCost,
+    cloudCost,
+    totalCostPerDay,
+    dailyRevenue,
     netPerDay,
     runwayDays,
     liveModel,
@@ -228,12 +303,22 @@ export function getMetrics(state: GameState): Metrics {
     trainingShare,
     inferenceShare,
     drain,
+    reservedCompute,
     inferenceCompute,
+    homeInferenceCompute,
+    hqRawCompute,
+    hqEffectiveCompute,
+    dataCenterCompute,
+    cloudCompute,
+    cloudCap: getCloudCap(state),
+    cloudServingInference,
     demand,
     utilization,
     overloaded,
     latencyMs,
-    trainingSpeed: isTraining ? effectiveCompute * trainingShare : 0,
+    trainingSpeed: isTraining
+      ? effectiveCompute * trainingShare * (1 + getMlSpeedBonus(state))
+      : 0,
     totalGpus: installed.length + rack.inventory.length,
   };
 }
@@ -244,7 +329,7 @@ export function getProjectedTrainingSpeed(state: GameState): number {
   const share = metrics.liveModel
     ? Math.min(1, Math.max(0, state.trainingShare / 100))
     : 1;
-  return metrics.effectiveCompute * share;
+  return metrics.effectiveCompute * share * (1 + getMlSpeedBonus(state));
 }
 
 export function isDatasetOwned(state: GameState, datasetId: string): boolean {

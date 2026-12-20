@@ -25,7 +25,7 @@ export function BlockingDialogContent({
       onEscapeKeyDown={(event) => event.preventDefault()}
       onInteractOutside={(event) => event.preventDefault()}
       className={cn(
-        "gap-0 rounded-lg border border-border bg-card p-0 ring-0",
+        "max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto rounded-lg border border-border bg-card p-0 ring-0",
         width === "md" ? "sm:max-w-[540px]" : "sm:max-w-[460px]",
         className,
       )}

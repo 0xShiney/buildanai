@@ -14,6 +14,8 @@ export interface City {
   ambientC: number;
   /** Multiplier on user capacity. */
   market: number;
+  /** Staff talent 1–5: scales candidate quality. */
+  talent: number;
 }
 
 export const CITIES: readonly City[] = [
@@ -21,6 +23,7 @@ export const CITIES: readonly City[] = [
     id: "jakarta",
     name: "Jakarta",
     continent: "asia",
+    talent: 2,
     lat: -6.2088,
     lon: 106.8456,
     tariff: 0.1,
@@ -32,6 +35,7 @@ export const CITIES: readonly City[] = [
     id: "singapura",
     name: "Singapura",
     continent: "asia",
+    talent: 3,
     lat: 1.3521,
     lon: 103.8198,
     tariff: 0.22,
@@ -43,6 +47,7 @@ export const CITIES: readonly City[] = [
     id: "shenzhen",
     name: "Shenzhen",
     continent: "asia",
+    talent: 4,
     lat: 22.5431,
     lon: 114.0579,
     tariff: 0.09,
@@ -54,6 +59,7 @@ export const CITIES: readonly City[] = [
     id: "bangalore",
     name: "Bangalore",
     continent: "asia",
+    talent: 4,
     lat: 12.9716,
     lon: 77.5946,
     tariff: 0.09,
@@ -65,6 +71,7 @@ export const CITIES: readonly City[] = [
     id: "tokyo",
     name: "Tokyo",
     continent: "asia",
+    talent: 4,
     lat: 35.6762,
     lon: 139.6503,
     tariff: 0.2,
@@ -76,6 +83,7 @@ export const CITIES: readonly City[] = [
     id: "san-francisco",
     name: "San Francisco",
     continent: "north-america",
+    talent: 5,
     lat: 37.7749,
     lon: -122.4194,
     tariff: 0.25,
@@ -87,6 +95,7 @@ export const CITIES: readonly City[] = [
     id: "toronto",
     name: "Toronto",
     continent: "north-america",
+    talent: 4,
     lat: 43.6532,
     lon: -79.3832,
     tariff: 0.1,
@@ -98,6 +107,7 @@ export const CITIES: readonly City[] = [
     id: "sao-paulo",
     name: "São Paulo",
     continent: "south-america",
+    talent: 3,
     lat: -23.5505,
     lon: -46.6333,
     tariff: 0.14,
@@ -109,6 +119,7 @@ export const CITIES: readonly City[] = [
     id: "london",
     name: "London",
     continent: "europe",
+    talent: 5,
     lat: 51.5074,
     lon: -0.1278,
     tariff: 0.28,
@@ -120,6 +131,7 @@ export const CITIES: readonly City[] = [
     id: "paris",
     name: "Paris",
     continent: "europe",
+    talent: 4,
     lat: 48.8566,
     lon: 2.3522,
     tariff: 0.14,
@@ -131,6 +143,7 @@ export const CITIES: readonly City[] = [
     id: "dubai",
     name: "Dubai",
     continent: "middle-east",
+    talent: 2,
     lat: 25.2048,
     lon: 55.2708,
     tariff: 0.08,
@@ -142,6 +155,7 @@ export const CITIES: readonly City[] = [
     id: "nairobi",
     name: "Nairobi",
     continent: "africa",
+    talent: 2,
     lat: -1.2921,
     lon: 36.8219,
     tariff: 0.15,
@@ -153,6 +167,7 @@ export const CITIES: readonly City[] = [
     id: "sydney",
     name: "Sydney",
     continent: "oceania",
+    talent: 3,
     lat: -33.8688,
     lon: 151.2093,
     tariff: 0.2,

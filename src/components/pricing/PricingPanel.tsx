@@ -6,12 +6,16 @@ import { Mono } from "@/components/ui/mono";
 import { NumberField } from "@/components/ui/number-field";
 import { Switch } from "@/components/ui/switch";
 import { BALANCE } from "@/data/balance";
+import { BUSINESS, ENTERPRISE } from "@/data/m4";
 import { PLANS, PLAN_ECONOMY, type PlanDef } from "@/data/plans";
 import {
+  getBusinessSeatGrowth,
   getFreeServingModel,
   getGrowthMultiplier,
   getLiveModel,
   getPlanEconomy,
+  isBusinessUnlocked,
+  isEnterpriseUnlocked,
   isHypeBubble,
   isPlusUnlocked,
   isProUnlocked,
@@ -113,6 +117,9 @@ function lockReason(game: ReturnType<typeof useGameStore.getState>["game"], plan
         game.stats.apiUnlocked);
     if (!capable) return t("plan.locked.api");
   }
+  if (plan.id === "business" && !isBusinessUnlocked(game)) {
+    return t("plan.business.locked");
+  }
   return null;
 }
 
@@ -125,6 +132,7 @@ export function PricingPanel() {
   const setPlanLimit = useGameStore((state) => state.setPlanLimit);
   const setProFlagship = useGameStore((state) => state.setProFlagship);
   const setApiPrice = useGameStore((state) => state.setApiPrice);
+  const setBusinessPrice = useGameStore((state) => state.setBusinessPrice);
 
   if (!game) return null;
 
@@ -273,6 +281,30 @@ export function PricingPanel() {
               className="mt-0.5"
             />
           </div>
+        </div>
+      );
+    }
+
+    if (plan.id === "business") {
+      return (
+        <div className="mt-3 border-t border-border pt-3">
+          <NumberField
+            label={t("plan.business.price")}
+            ariaLabel={t("plan.inputAria", { label: t("plan.business.price") })}
+            value={game.plans.businessPrice}
+            min={plan.minPrice}
+            max={plan.maxPrice}
+            step={5}
+            prefix="$"
+            onChange={(value) => setBusinessPrice(value)}
+            className="max-w-[220px]"
+          />
+          <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+            {t("plan.business.growth", {
+              growth: formatNumber(getBusinessSeatGrowth(game), 1),
+              mult: formatNumber(BUSINESS.computeWeight, 0),
+            })}
+          </p>
         </div>
       );
     }
@@ -497,6 +529,12 @@ export function PricingPanel() {
         const locked = lockReason(game, plan);
         const name = t(`plan.${plan.id}.name` as MessageKey);
         const tag = t(`plan.${plan.id}.tag` as MessageKey);
+        const war =
+          plan.id === "free"
+            ? undefined
+            : game.priceWars.find(
+                (item) => item.segment === plan.id && item.daysLeft > 0,
+              );
         return (
           <section
             key={plan.id}
@@ -532,15 +570,117 @@ export function PricingPanel() {
                 <PlanMetrics
                   line={line}
                   label={
-                    plan.id === "api" ? t("plan.customers") : t("plan.users")
+                    plan.id === "api"
+                      ? t("plan.customers")
+                      : plan.id === "business"
+                        ? t("plan.business.seats")
+                        : t("plan.users")
                   }
                 />
+                {war && (
+                  <p
+                    className={cn(
+                      "mt-3 rounded-md border px-2.5 py-2 text-[11px] leading-snug",
+                      war.matched
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                        : "border-red-500/40 bg-red-500/10 text-red-300",
+                    )}
+                  >
+                    {war.matched
+                      ? t("plan.priceWar.matched", {
+                          pct: Math.round(war.cutPct * 100),
+                          days: war.daysLeft,
+                        })
+                      : t("plan.priceWar.unmatched", {
+                          pct: Math.round(war.cutPct * 100),
+                          days: war.daysLeft,
+                        })}
+                  </p>
+                )}
                 {renderSettings(plan)}
               </>
             )}
           </section>
         );
       })}
+
+      {/* Enterprise: hidden until trust ≥ 70 and two Sales hires. */}
+      {isEnterpriseUnlocked(game) && (
+        <section className="surface p-4" data-tutorial="plan-enterprise">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold">
+                {t("plan.enterprise.name")}
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {t("plan.enterprise.tag")}
+              </p>
+            </div>
+            <Mono className="shrink-0 text-[11px] text-muted-foreground">
+              {t("plan.enterprise.contracts")}: {economy.enterprise.contracts}/
+              {ENTERPRISE.maxActive}
+            </Mono>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-4">
+            <Stat
+              label={t("plan.enterprise.revenue")}
+              value={formatMoney(economy.enterprise.revenue, { decimals: 2 })}
+            />
+            <Stat
+              label={t("plan.enterprise.cost")}
+              value={formatMoney(economy.enterprise.cost, { decimals: 2 })}
+            />
+            <Stat
+              label={t("plan.enterprise.margin")}
+              value={formatMoney(economy.enterprise.margin, {
+                decimals: 2,
+                signed: true,
+              })}
+              positive={economy.enterprise.margin > 0.005}
+              danger={economy.enterprise.margin < -0.005}
+            />
+            <Stat
+              label={t("plan.enterprise.reserved")}
+              value={t("plan.enterprise.reservedValue", {
+                value: formatNumber(economy.enterprise.demand, 1),
+              })}
+            />
+          </div>
+          {game.enterpriseContracts.length === 0 ? (
+            <p className="mt-3 rounded-md border border-border bg-background px-3 py-2 text-[11px] leading-snug text-muted-foreground">
+              {t("plan.enterprise.none")}
+            </p>
+          ) : (
+            <ul className="mt-3 space-y-1.5">
+              {game.enterpriseContracts.map((contract) => (
+                <li
+                  key={contract.id}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-md border border-border bg-background px-3 py-2 text-[11px]"
+                >
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {contract.client}
+                    {contract.privateDeploy
+                      ? ` · ${t("plan.enterprise.private")}`
+                      : ""}
+                  </span>
+                  <span className="shrink-0 font-mono text-muted-foreground">
+                    {formatMoney(contract.dailyRate, { decimals: 0 })}/d ·{" "}
+                    {t("plan.enterprise.daysLeft", {
+                      days: contract.daysLeft,
+                    })}
+                    {contract.renewed
+                      ? ` · ${t("plan.enterprise.renewed")}`
+                      : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2.5 text-[11px] leading-snug text-muted-foreground">
+            {t("plan.enterprise.churnNote")}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

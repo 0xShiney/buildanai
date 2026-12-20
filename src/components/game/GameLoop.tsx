@@ -37,6 +37,7 @@ export function GameLoop() {
         store.paused ||
         document.hidden ||
         store.fundingOfferId !== null ||
+        store.newsDialogId !== null ||
         getBlockingModal(game) !== null;
 
       if (blocked) {
@@ -54,6 +55,7 @@ export function GameLoop() {
             !after.game ||
             after.paused ||
             after.fundingOfferId !== null ||
+            after.newsDialogId !== null ||
             getBlockingModal(after.game) !== null
           ) {
             accumulator = 0;

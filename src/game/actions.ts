@@ -1,21 +1,51 @@
 import { BALANCE } from "../data/balance";
+import type { ContinentId } from "../data/continents";
 import { getDataset } from "../data/datasets";
 import { getGpuTier, GPU_TIER_IDS } from "../data/gpus";
+import { CLOUD_RENTAL, TRUST } from "../data/m3";
+import { FUNDING, PPA } from "../data/m4";
 import { getModelTier } from "../data/models";
 import { getPlan } from "../data/plans";
+import { STAFF_ECONOMY } from "../data/staff";
+import { getCloudCap, getEffectiveCloudCompute } from "./cloud";
 import {
   getMetrics,
   getTemperatureC,
   isDatasetOwned,
   isModelUnlocked,
 } from "./derived";
-import { enqueueEvent, pushNotice, roundMoney } from "./events";
+import {
+  enqueueEvent,
+  pushNewsItem,
+  pushNotice,
+  roundMoney,
+} from "./events";
+import { getFlywheelBonus } from "./flywheel";
 import {
   addHype,
   getReleaseHypeBonus,
   triggerDisappointment,
 } from "./hype";
 import { getLeaderboard } from "./leaderboard";
+import { isPpaAvailable } from "./ppa";
+import {
+  buildDataCenter,
+  getDataCenterPurchaseCost,
+  getRegion,
+  isHomeRegion,
+} from "./regions";
+import {
+  matchPriceWarDraft,
+  resolvePoachDraft,
+  shipOpenWeightsDraft,
+} from "./rivals";
+import {
+  getIpoReadiness,
+  getMarketMood,
+  getValuation,
+  evaluateEnding,
+} from "./stages";
+import { canBuyGpuTier, getGpuPrice } from "./world";
 import { EPSILON, nextBetween, nextRandom } from "./rng";
 import {
   getFreeServingModel,
@@ -23,6 +53,11 @@ import {
   isReleasedModel,
 } from "./serving";
 import { cloneState } from "./state";
+import { getDataQualityBonus } from "./staff";
+import {
+  clampTrust,
+  type IncidentResponse,
+} from "./trust";
 import { completeTutorialStep, syncTutorial } from "./tutorial";
 import { getScoreBasePart } from "./training";
 import type {
@@ -69,6 +104,11 @@ function afterHardwareChange(
     }
     state.rack.rackShutdown = shutdownNow;
   }
+
+  // Rented cloud cannot exceed the current 2× owned cap. Drop any excess when
+  // the player disables or removes owned GPUs.
+  const cloudCap = getCloudCap(state);
+  if (state.cloudCompute > cloudCap) state.cloudCompute = cloudCap;
 }
 
 function firstFreeSlot(gpus: GameState["rack"]["gpus"]): number {
@@ -85,12 +125,15 @@ function firstFreeSlot(gpus: GameState["rack"]["gpus"]): number {
 
 export function buyGpu(state: GameState, tierId: GpuTierId): GameState {
   if (!GPU_TIER_IDS.includes(tierId)) return state;
-  const tier = getGpuTier(tierId);
+  if (getGpuTier(tierId).id !== tierId) return state;
+  // T5 needs the PPA; export controls block T4/T5 in the HQ region.
+  if (!canBuyGpuTier(state, tierId)) return state;
+  const price = getGpuPrice(state, tierId);
   // Inventory is not capped. Only installed cards compete for the four rack slots.
-  if (state.cash + EPSILON < tier.price) return state;
+  if (state.cash + EPSILON < price) return state;
 
   const s = cloneState(state);
-  s.cash = roundMoney(s.cash - tier.price);
+  s.cash = roundMoney(s.cash - price);
   s.rack.inventory.push(tierId);
   return s;
 }
@@ -266,6 +309,8 @@ export function startTraining(
     decisionsTriggered: 0,
     pendingDecision: null,
     startedDay: s.day,
+    dataQualityBonus: getDataQualityBonus(s),
+    flywheelBonus: getFlywheelBonus(s),
   };
   s.stats.runsStarted += 1;
 
@@ -373,6 +418,7 @@ export function releaseModel(state: GameState, modelId: string): GameState {
   if (!next) return state;
   next.status = "live";
   s.freeServingModelId = null;
+  next.servedFree = true;
   s.stats.releases += 1;
 
   if (previousLive) {
@@ -472,6 +518,10 @@ export function setFreeServingModel(
 
   const s = cloneState(state);
   s.freeServingModelId = modelId;
+  if (modelId !== null) {
+    const target = s.models.find((item) => item.id === modelId);
+    if (target) target.servedFree = true;
+  }
   pushNotice(s, "info", "models.servingChanged");
   syncTutorial(s);
   return s;
@@ -484,15 +534,18 @@ export function setFreeServingModel(
 export function deprecateModel(state: GameState, modelId: string): GameState {
   const model = state.models.find((item) => item.id === modelId);
   if (!model || model.deprecated) return state;
+  // Only released, non-flagship models can be retired. A model serving Free
+  // must be reassigned first.
   if (model.status !== "retired" && model.status !== "mini") return state;
+  if (getFreeServingModel(state)?.id === modelId) return state;
 
   const s = cloneState(state);
-  const wasServingFree = getFreeServingModel(state)?.id === modelId;
   const target = s.models.find((item) => item.id === modelId);
   if (!target) return state;
+  const served = target.servedFree === true;
+  s.trust = clampTrust(s.trust - TRUST.deprecatePenalty);
 
-  if (wasServingFree) {
-    s.freeServingModelId = null;
+  if (served) {
     s.users = Math.max(0, s.users * (1 - BALANCE.distillation.deprecateChurn));
     pushNotice(s, "warn", "models.deprecateChurn");
   } else {
@@ -510,6 +563,8 @@ export function deprecateModel(state: GameState, modelId: string): GameState {
 
 export function setTrainingShare(state: GameState, share: number): GameState {
   if (!Number.isFinite(share)) return state;
+  // Board auto-pilot keeps the slider at 50% while the founder steps aside.
+  if (state.autopilotDays > 0) return state;
   const clamped = Math.max(0, Math.min(100, Math.round(share)));
   if (clamped === state.trainingShare) return state;
   const s = cloneState(state);
@@ -639,6 +694,7 @@ export function announceModel(
   days: number,
 ): GameState {
   if (state.gameOver || state.announcement) return state;
+  if (state.autopilotDays > 0) return state;
   if (!BALANCE.hype.announce.days.includes(days)) return state;
   if (!isModelUnlocked(state, modelId)) return state;
   if (!isDatasetOwned(state, datasetId)) return state;
@@ -677,47 +733,241 @@ export function cancelAnnouncement(state: GameState): GameState {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Funding                                                                    */
+/* Milestone 4 actions: Business, IPO, PPA                                    */
 /* -------------------------------------------------------------------------- */
 
-export function acceptOffer(state: GameState, offerId: string): GameState {
-  const offer = state.fundingOffers.find((o) => o.id === offerId);
-  if (!offer) return state;
-  if (offer.status !== "pending" && offer.status !== "declined") return state;
-  if (
-    offer.status === "declined" &&
-    offer.expiresAt !== undefined &&
-    state.day >= offer.expiresAt
-  ) {
-    return state;
-  }
-
+export function setBusinessPrice(state: GameState, price: number): GameState {
+  if (!Number.isFinite(price)) return state;
+  const def = getPlan("business");
+  const next = roundMoney(Math.max(def.minPrice, Math.min(def.maxPrice, price)));
+  if (next === state.plans.businessPrice) return state;
   const s = cloneState(state);
-  const target = s.fundingOffers.find((o) => o.id === offerId);
-  if (!target) return state;
-  target.status = "accepted";
-  target.expiresAt = undefined;
-  s.cash = roundMoney(s.cash + target.amount);
-  s.stats.fundingRaised += target.amount;
-  pushNotice(s, "good", "funding.accepted");
+  s.plans.businessPrice = next;
   syncTutorial(s);
   return s;
 }
 
-export function declineOffer(state: GameState, offerId: string): GameState {
-  const offer = state.fundingOffers.find((o) => o.id === offerId);
-  if (!offer || offer.status !== "pending") return state;
+/** Close the ending screen and keep playing. */
+export function dismissEnding(state: GameState): GameState {
+  if (state.ending === null || state.endingSeen) return state;
+  const s = cloneState(state);
+  s.endingSeen = true;
+  syncTutorial(s);
+  return s;
+}
+
+/** Start the nuclear PPA: $2M, 90 days, then power tariff × 0.3 for good. */
+export function startPpa(state: GameState): GameState {
+  if (state.gameOver) return state;
+  if (!isPpaAvailable(state)) return state;
+  if (state.cash + EPSILON < PPA.cost) return state;
 
   const s = cloneState(state);
-  const target = s.fundingOffers.find((o) => o.id === offerId);
-  if (!target) return state;
-  const expiresAt = s.day + BALANCE.funding.expiryDays;
-  target.status = "declined";
-  target.expiresAt = expiresAt;
-  enqueueEvent(s, { type: "funding_expire", day: expiresAt, offerId });
-  pushNotice(s, "info", "funding.declined", {
-    days: BALANCE.funding.expiryDays,
+  s.cash = roundMoney(s.cash - PPA.cost);
+  s.ppaStatus = "building";
+  s.ppaReadyDay = s.day + PPA.buildDays;
+  enqueueEvent(s, { type: "ppa_complete", day: s.ppaReadyDay });
+  pushNotice(s, "info", "ppa.started", { days: PPA.buildDays });
+  syncTutorial(s);
+  return s;
+}
+
+/**
+ * Go public once valuation, daily revenue, and trust are high enough. The
+ * raise swings ±30% with the market mood, equity dilutes to 60%, board trust
+ * rises by 20, and the run gets its ending.
+ */
+export function goPublic(state: GameState): GameState {
+  if (state.gameOver || state.mode === "sandbox") return state;
+  if (state.stage === "ipo") return state;
+  if (!getIpoReadiness(state).ready) return state;
+
+  const s = cloneState(state);
+  const raise = roundMoney(
+    getValuation(s) * FUNDING.ipo.raiseMultiple * getMarketMood(s),
+  );
+  s.cash = roundMoney(s.cash + raise);
+  s.equity = Math.min(s.equity, FUNDING.ipo.postIpoEquity);
+  s.boardTrust = Math.min(100, s.boardTrust + FUNDING.ipo.boardTrustGain);
+  s.stage = "ipo";
+  s.stats.ipoRaised = raise;
+  pushNotice(s, "good", "funding.ipo", { amount: raise });
+  pushNewsItem(s, "ipo", { amount: raise });
+  s.ending = evaluateEnding(s);
+  s.endingSeen = false;
+  syncTutorial(s);
+  return s;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Milestone 3 actions                                                        */
+/* -------------------------------------------------------------------------- */
+
+export function hireCandidate(state: GameState, candidateId: string): GameState {
+  const candidate = state.candidates.find((item) => item.id === candidateId);
+  if (!candidate) return state;
+  if (state.staff.length >= STAFF_ECONOMY.teamCap) return state;
+  if (state.cash + EPSILON < STAFF_ECONOMY.recruitingFee) return state;
+
+  const s = cloneState(state);
+  s.cash = roundMoney(s.cash - STAFF_ECONOMY.recruitingFee);
+  s.candidates = s.candidates.filter((item) => item.id !== candidateId);
+  s.staff.push({
+    ...candidate,
+    id: `staff-${s.nextId}`,
+    hiredDay: s.day,
+    effectMultiplier: 1,
   });
+  s.nextId += 1;
+  s.stats.staffHired += 1;
+  pushNotice(s, "good", "staff.hired", {
+    role: candidate.role,
+    salary: candidate.salary,
+    fee: STAFF_ECONOMY.recruitingFee,
+  });
+  if (s.tutorial.active === "hire") {
+    completeTutorialStep(s, "hire");
+  } else {
+    syncTutorial(s);
+  }
+  return s;
+}
+
+export function fireStaff(state: GameState, staffId: string): GameState {
+  const member = state.staff.find((item) => item.id === staffId);
+  if (!member) return state;
+  const s = cloneState(state);
+  s.staff = s.staff.filter((item) => item.id !== staffId);
+  pushNotice(s, "info", "staff.fired", { role: member.role });
+  syncTutorial(s);
+  return s;
+}
+
+export function setForcedCollection(state: GameState, on: boolean): GameState {
+  if (state.forcedCollection === on) return state;
+  const s = cloneState(state);
+  s.forcedCollection = on;
+  syncTutorial(s);
+  return s;
+}
+
+export function rentCloud(state: GameState, units = 1): GameState {
+  if (!Number.isFinite(units)) return state;
+  const step = Math.max(1, Math.floor(units));
+  const cap = getCloudCap(state);
+  const current = getEffectiveCloudCompute(state);
+  const next = Math.min(cap, current + step);
+  if (next <= current + EPSILON) return state;
+  const s = cloneState(state);
+  s.cloudCompute = next;
+  pushNotice(s, "info", "cloud.rented", {
+    units: next - current,
+    cost: next * CLOUD_RENTAL.costPerComputeDay,
+  });
+  syncTutorial(s);
+  return s;
+}
+
+export function cancelCloud(state: GameState, units?: number): GameState {
+  if (units !== undefined && !Number.isFinite(units)) return state;
+  const current = getEffectiveCloudCompute(state);
+  const next =
+    units === undefined
+      ? 0
+      : Math.max(0, current - Math.max(1, Math.floor(units)));
+  if (next >= current - EPSILON && state.cloudCompute <= next) return state;
+  const s = cloneState(state);
+  const removed = state.cloudCompute - next;
+  s.cloudCompute = next;
+  pushNotice(s, "info", "cloud.canceled", {
+    units: Math.max(0, removed),
+    cost: next * CLOUD_RENTAL.costPerComputeDay,
+  });
+  syncTutorial(s);
+  return s;
+}
+
+export function buyDataCenter(
+  state: GameState,
+  regionId: ContinentId,
+): GameState {
+  if (state.gameOver) return state;
+  const region = getRegion(state, regionId);
+  if (!region || isHomeRegion(state, regionId) || region.dataCenter) {
+    return state;
+  }
+  const cost = getDataCenterPurchaseCost();
+  if (state.cash + EPSILON < cost) return state;
+
+  const s = cloneState(state);
+  const dc = buildDataCenter(s, regionId);
+  if (!dc) return state;
+  s.nextId += 5; // dc id + four installed GPU ids
+  s.cash = roundMoney(s.cash - cost);
+  const target = s.regions.find((item) => item.id === regionId);
+  if (!target) return state;
+  target.dataCenter = dc;
+  s.stats.dataCentersBuilt += 1;
+  pushNotice(s, "good", "regions.dcBuilt", { cost });
+  syncTutorial(s);
+  return s;
+}
+
+export function respondIncident(
+  state: GameState,
+  response: IncidentResponse,
+): GameState {
+  if (!state.pendingIncident) return state;
+
+  const s = cloneState(state);
+  s.pendingIncident = null;
+
+  if (response === "postmortem") {
+    if (state.cash + EPSILON < TRUST.postmortem.cost) return state;
+    s.cash = roundMoney(s.cash - TRUST.postmortem.cost);
+    s.trust = clampTrust(s.trust + TRUST.postmortem.trustGain);
+    addHype(s, -TRUST.postmortem.hypePenalty);
+    s.stats.postmortems += 1;
+    pushNotice(s, "info", "incident.postmortem", {
+      cost: TRUST.postmortem.cost,
+      trust: TRUST.postmortem.trustGain,
+    });
+  } else {
+    s.stats.deniedIncidents += 1;
+    const leak = nextRandom(s) < TRUST.deny.leakChance;
+    if (leak) {
+      s.trust = clampTrust(s.trust - TRUST.deny.leakTrustPenalty);
+      s.stats.incidentLeaks += 1;
+      pushNotice(s, "bad", "incident.leak", {
+        trust: TRUST.deny.leakTrustPenalty,
+      });
+    } else {
+      pushNotice(s, "info", "incident.denied");
+    }
+  }
+
+  syncTutorial(s);
+  return s;
+}
+
+export function matchPriceWar(state: GameState, warId: string): GameState {
+  const s = cloneState(state);
+  if (!matchPriceWarDraft(s, warId)) return state;
+  syncTutorial(s);
+  return s;
+}
+
+export function resolvePoach(state: GameState, matched: boolean): GameState {
+  const s = cloneState(state);
+  if (!resolvePoachDraft(s, matched)) return state;
+  syncTutorial(s);
+  return s;
+}
+
+export function shipOpenWeights(state: GameState, waveId: string): GameState {
+  const s = cloneState(state);
+  if (!shipOpenWeightsDraft(s, waveId)) return state;
+  syncTutorial(s);
   return s;
 }
 

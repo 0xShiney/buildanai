@@ -1,6 +1,6 @@
 "use client";
 
-import { HandCoins, Megaphone, Pause, Play } from "@phosphor-icons/react";
+import { HandCoins, Megaphone, Pause, Play, UsersThree } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/button";
@@ -171,6 +171,12 @@ export function Hud() {
   const parked = getDeclinedOffers(game)[0];
   const parkedDays = parked ? getOfferDaysLeft(game, parked) : 0;
 
+  const burnTitle = t("hud.burnTitle", {
+    payroll: formatMoney(metrics.payrollCost, { decimals: 0 }),
+    cloud: formatMoney(metrics.cloudCost, { decimals: 0 }),
+  });
+  const hasPayroll = metrics.payrollCost > 1e-9;
+
   const growthMult = getGrowthMultiplier(game);
   const bubble = isHypeBubble(game);
   const disappointmentDays = game.disappointment.daysLeft;
@@ -284,7 +290,7 @@ export function Hud() {
             <StatLabel>{t("hud.runway")}</StatLabel>
             <StatValue danger={lowRunway}>{runway}</StatValue>
           </div>
-          <div className="min-w-[88px]">
+          <div className="min-w-[88px]" title={burnTitle}>
             <StatLabel>{t("hud.net")}</StatLabel>
             <StatValue>{netText}</StatValue>
           </div>
@@ -295,6 +301,20 @@ export function Hud() {
           <div className="min-w-[52px]">
             <StatLabel>{t("hud.users")}</StatLabel>
             <StatValue>{usersText}</StatValue>
+          </div>
+                    <div
+            className="min-w-[44px]"
+            data-tutorial="hud-equity"
+            title={t("hud.equityTitle", {
+              pct: formatNumber(game.equity * 100, 1),
+            })}
+          >
+            <StatLabel>{t("hud.equity")}</StatLabel>
+            <StatValue>
+              {t("hud.equityValue", {
+                pct: formatNumber(game.equity * 100, 0),
+              })}
+            </StatValue>
           </div>
           <div
             className="min-w-[40px]"
@@ -322,6 +342,19 @@ export function Hud() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {hasPayroll && (
+            <span
+              title={burnTitle}
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border px-2 text-muted-foreground"
+            >
+              <UsersThree size={13} className="shrink-0" />
+              <Mono className="text-[11px]">
+                {t("hud.payrollChip", {
+                  value: formatMoney(metrics.payrollCost, { decimals: 0 }),
+                })}
+              </Mono>
+            </span>
+          )}
           {announcementChip}
           {parkedButton}
           <div className="mr-1 min-w-[34px] text-right">
@@ -377,7 +410,7 @@ export function Hud() {
             <StatLabel>{t("hud.users")}</StatLabel>
             <StatValue>{usersText}</StatValue>
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0" title={burnTitle}>
             <StatLabel>{t("hud.net")}</StatLabel>
             <StatValue className="text-[12.5px]">{netText}</StatValue>
           </div>
@@ -402,6 +435,20 @@ export function Hud() {
           <div className="min-w-0">
             <StatLabel>{t("hud.day")}</StatLabel>
             <StatValue>{formatNumber(game.day, 0)}</StatValue>
+          </div>
+          <div
+            className="min-w-0"
+            data-tutorial="hud-equity"
+            title={t("hud.equityTitle", {
+              pct: formatNumber(game.equity * 100, 1),
+            })}
+          >
+            <StatLabel>{t("hud.equity")}</StatLabel>
+            <StatValue>
+              {t("hud.equityValue", {
+                pct: formatNumber(game.equity * 100, 0),
+              })}
+            </StatValue>
           </div>
         </div>
 

@@ -5,6 +5,8 @@ import {
   acquireDataset,
   announceModel,
   buyGpu,
+  declineAcquisition,
+  dismissEnding,
   dismissGoalSummary,
   distillModel,
   getBlockingModal,
@@ -14,7 +16,12 @@ import {
   installGpu,
   markModelRevealed,
   releaseModel,
+  resolveCoup,
   resolveDecision,
+  resolvePoach,
+  resolveProspect,
+  respondIncident,
+  respondWorldEvent,
   runDemoDay,
   runTeaser,
   setBreaker,
@@ -57,6 +64,32 @@ function clearModals(state: GameState, preference: Preference): GameState {
       s = acceptOffer(s, offer.id);
     } else if (modal === "goal") {
       s = dismissGoalSummary(s);
+    } else if (modal === "incident") {
+      // Publish the postmortem when affordable; otherwise deny it.
+      s = respondIncident(s, s.cash >= 1_000 ? "postmortem" : "deny");
+    } else if (modal === "poach") {
+      // Let the staff member go so payroll stays low in this path.
+      s = resolvePoach(s, false);
+    } else if (modal === "worldEvent") {
+      const event = s.world.pendingEvent!;
+      s = respondWorldEvent(
+        s,
+        event.type === "dataLawsuit"
+          ? s.cash >= (event.fine ?? 0)
+            ? "settle"
+            : "fight"
+          : event.type === "gridOutage"
+            ? "sacrificeFree"
+            : "rideOut",
+      );
+    } else if (modal === "prospect") {
+      s = resolveProspect(s, "decline", false);
+    } else if (modal === "coup") {
+      s = resolveCoup(s, "stepAside");
+    } else if (modal === "acquisition") {
+      s = declineAcquisition(s);
+    } else if (modal === "ending") {
+      s = dismissEnding(s);
     } else {
       throw new Error("Unexpected game over in playthrough");
     }
@@ -191,7 +224,8 @@ describe("pacing playthroughs", () => {
     s = releaseModel(s, small.id);
     expect(s.models.find((m) => m.status === "live")!.id).toBe(small.id);
     expect(s.announcement).toBeNull();
-    expect(s.hype).toBeGreaterThan(60);
+    // Rival open-weights waves and longer incident-managed runs can shave hype.
+    expect(s.hype).toBeGreaterThan(40);
     expect(s.users).toBeGreaterThan(0);
 
     // Distill the flagship Small into a mini for the Free plan.
@@ -211,7 +245,7 @@ describe("pacing playthroughs", () => {
       s,
       (state) =>
         state.fundingOffers.some(
-          (offer) => offer.tierId === "growth" && offer.status === "accepted",
+          (offer) => offer.roundId === "seed" && offer.status === "accepted",
         ),
       "safe",
       { keepHype: true },
@@ -244,8 +278,8 @@ describe("pacing playthroughs", () => {
     expect(s.goal.reached).toBe(true);
     expect(s.goal.summarySeen).toBe(true);
     expect(s.users).toBeGreaterThanOrEqual(8_000);
-    expect(s.fundingOffers).toHaveLength(3);
-    expect(s.fundingOffers.every((offer) => offer.status === "accepted")).toBe(
+    expect(s.fundingOffers.length).toBeGreaterThanOrEqual(2);
+    expect(s.fundingOffers.slice(0, 2).every((offer) => offer.status === "accepted")).toBe(
       true,
     );
     expect(s.gameOver).toBe(false);

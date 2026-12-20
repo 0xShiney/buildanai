@@ -84,24 +84,30 @@ export function TutorialOverlay() {
     let scrolled = false;
 
     const measure = () => {
-      const el = document.querySelector<HTMLElement>(selector);
-      if (el) {
+      // The same target can exist on desktop and mobile; use the visible one.
+      const candidates = document.querySelectorAll<HTMLElement>(selector);
+      let el: HTMLElement | null = null;
+      let box: DOMRect | null = null;
+      for (const candidate of candidates) {
+        const candidateRect = candidate.getBoundingClientRect();
+        if (candidateRect.width > 0 && candidateRect.height > 0) {
+          el = candidate;
+          box = candidateRect;
+          break;
+        }
+      }
+      if (el && box) {
         if (!scrolled) {
           scrolled = true;
           el.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
-        const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          const next: Rect = {
-            left: r.left,
-            top: r.top,
-            right: r.right,
-            bottom: r.bottom,
-          };
-          setRect((prev) => (sameRect(prev, next) ? prev : next));
-        } else {
-          setRect((prev) => (prev === null ? prev : null));
-        }
+        const next: Rect = {
+          left: box.left,
+          top: box.top,
+          right: box.right,
+          bottom: box.bottom,
+        };
+        setRect((prev) => (sameRect(prev, next) ? prev : next));
       } else {
         setRect((prev) => (prev === null ? prev : null));
       }

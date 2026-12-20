@@ -1,5 +1,7 @@
 import { BALANCE } from "../data/balance";
+import { BOARD } from "../data/m4";
 import { pushNotice } from "./events";
+import { clampBoardTrust } from "./stages";
 import type { GameState } from "./types";
 
 export function clampHype(value: number): number {
@@ -43,8 +45,14 @@ export function triggerDisappointment(state: GameState): void {
       : BALANCE.hype.churnPenalty,
   };
   state.trust = Math.max(0, state.trust - BALANCE.hype.trustPenalty);
+  state.boardTrust = clampBoardTrust(
+    state.boardTrust - BOARD.disappointmentPenalty,
+  );
   state.stats.disappointments += 1;
   pushNotice(state, "bad", "hype.disappointment");
+  pushNotice(state, "warn", "board.disappointment", {
+    trust: BOARD.disappointmentPenalty,
+  });
 }
 
 export function decayHype(state: GameState): void {

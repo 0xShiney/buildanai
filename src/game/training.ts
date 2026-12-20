@@ -1,8 +1,16 @@
 import { BALANCE } from "../data/balance";
 import { getDataset } from "../data/datasets";
+import { RED_TEAM } from "../data/m3";
 import { getModelTier } from "../data/models";
 import { getMetrics, getProjectedTrainingSpeed } from "./derived";
+import { getFlywheelBonus } from "./flywheel";
 import { EPSILON, hashString, nextInt, randomAt } from "./rng";
+import {
+  getBenchmarkHackerCount,
+  getDataQualityBonus,
+  getMlSpeedBonus,
+  getResearcherBonus,
+} from "./staff";
 import type {
   CategoryId,
   DatasetId,
@@ -19,22 +27,34 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Base part of the score formula, before decisions and random swing. */
-export function getScoreBasePart(modelId: ModelId, datasetId: DatasetId): number {
+/** Base part of the score formula, before decisions, staff, and random swing. */
+export function getScoreBasePart(
+  modelId: ModelId,
+  datasetId: DatasetId,
+  qualityBonus = 0,
+): number {
   const tier = getModelTier(modelId);
   const dataset = getDataset(datasetId);
-  return tier.baseScore * (0.5 + dataset.quality / 200);
+  return tier.baseScore * (0.5 + (dataset.quality + qualityBonus) / 200);
 }
 
-/** Projected score range from random swing alone: base ± 3. */
+export function getResearcherMultiplier(researcherBonus: number): number {
+  return 1 + Math.min(RED_TEAM.researcherScoreCap, researcherBonus);
+}
+
+/** Projected score range: base, researcher, hacker bonus, and ±3 swing. */
 function getProjectedScoreRange(
   modelId: ModelId,
   datasetId: DatasetId,
+  options: { qualityBonus?: number; researcherBonus?: number; hackerBonus?: number } = {},
 ): { low: number; high: number } {
-  const base = getScoreBasePart(modelId, datasetId);
+  const base =
+    getScoreBasePart(modelId, datasetId, options.qualityBonus ?? 0) *
+    getResearcherMultiplier(options.researcherBonus ?? 0);
+  const hacker = options.hackerBonus ?? 0;
   return {
-    low: round1(base - BALANCE.training.randomScoreSwing),
-    high: round1(base + BALANCE.training.randomScoreSwing),
+    low: round1(Math.max(0.5, base + hacker - BALANCE.training.randomScoreSwing)),
+    high: round1(base + hacker + BALANCE.training.randomScoreSwing),
   };
 }
 
@@ -48,6 +68,8 @@ export interface PreRunSummary {
   modelId: ModelId;
   datasetId: DatasetId;
   quality: number;
+  dataQualityBonus: number;
+  flywheelBonus: number;
   workTotal: number;
   low: number;
   high: number;
@@ -65,7 +87,14 @@ export function getPreRunSummary(
   const tier = getModelTier(modelId);
   const dataset = getDataset(datasetId);
   const metrics = getMetrics(state);
-  const range = getProjectedScoreRange(modelId, datasetId);
+  const dataQualityBonus = getDataQualityBonus(state);
+  const flywheelBonus = getFlywheelBonus(state);
+  const quality = dataset.quality + dataQualityBonus + flywheelBonus;
+  const range = getProjectedScoreRange(modelId, datasetId, {
+    qualityBonus: dataQualityBonus + flywheelBonus,
+    researcherBonus: getResearcherBonus(state),
+    hackerBonus: getBenchmarkHackerCount(state) * RED_TEAM.hackerScoreBonus,
+  });
   const trainingSpeed = getProjectedTrainingSpeed(state);
   const etaDays = getEtaDays(tier.work, trainingSpeed);
   const electricityCost =
@@ -74,7 +103,9 @@ export function getPreRunSummary(
   return {
     modelId,
     datasetId,
-    quality: dataset.quality,
+    quality,
+    dataQualityBonus,
+    flywheelBonus,
     workTotal: tier.work,
     low: range.low,
     high: range.high,
@@ -116,7 +147,8 @@ export function getAllocationProjection(
       ? 1 - trainingShare
       : 1
     : 0;
-  const trainingCompute = metrics.effectiveCompute * trainingShare;
+  const trainingCompute =
+    metrics.effectiveCompute * trainingShare * (1 + getMlSpeedBonus(state));
   const inferenceCompute = Math.max(
     0,
     metrics.effectiveCompute * inferenceShare - metrics.drain,
@@ -224,10 +256,26 @@ export function makeCategoryScores(
 
 /** Overall score for a completed run. Draws the -3..3 swing from the RNG. */
 export function computeFinalScore(
-  run: Pick<TrainingRun, "modelId" | "datasetId" | "scoreModifier">,
+  run: Pick<
+    TrainingRun,
+    "modelId" | "datasetId" | "scoreModifier" | "dataQualityBonus" | "flywheelBonus"
+  >,
   swing: number,
+  options: { researcherBonus?: number; hackerBonus?: number } = {},
 ): number {
-  const base = getScoreBasePart(run.modelId, run.datasetId);
-  const raw = base + run.scoreModifier + swing;
+  const qualityBonus = (run.dataQualityBonus ?? 0) + (run.flywheelBonus ?? 0);
+  const base = getScoreBasePart(run.modelId, run.datasetId, qualityBonus);
+  const raw =
+    (base + run.scoreModifier + swing) *
+      getResearcherMultiplier(options.researcherBonus ?? 0) +
+    (options.hackerBonus ?? 0);
   return round1(Math.max(0.5, raw));
+}
+
+/** Final score for a run completed by `state`, including staff effects. */
+export function computeRunScore(state: GameState, run: TrainingRun, swing: number): number {
+  return computeFinalScore(run, swing, {
+    researcherBonus: getResearcherBonus(state),
+    hackerBonus: getBenchmarkHackerCount(state) * RED_TEAM.hackerScoreBonus,
+  });
 }

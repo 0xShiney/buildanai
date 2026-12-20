@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PreReleasePanel } from "@/components/models/PreReleasePanel";
 import { Button } from "@/components/ui/button";
 import { BlockingDialogContent } from "@/components/ui/blocking-dialog";
 import {
@@ -266,6 +267,8 @@ export function RevealDialog({
                   users: formatNumber(model.userCap, 0),
                 })}
               </p>
+
+              <PreReleasePanel model={model} />
             </>
           )}
 

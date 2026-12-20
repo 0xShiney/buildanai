@@ -1,6 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { Flask, Info, Rocket, Trash, Warning } from "@phosphor-icons/react";
+import { PreReleasePanel } from "@/components/models/PreReleasePanel";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Mono } from "@/components/ui/mono";
 import { Progress } from "@/components/ui/progress";
@@ -60,6 +72,7 @@ export function ModelsPanel() {
   const distillModel = useGameStore((state) => state.distillModel);
   const setFreeServingModel = useGameStore((state) => state.setFreeServingModel);
   const deprecateModel = useGameStore((state) => state.deprecateModel);
+  const [retireId, setRetireId] = useState<string | null>(null);
 
   if (!game) return null;
 
@@ -82,8 +95,17 @@ export function ModelsPanel() {
 
   const tutorialDistillId = released.find((model) => canDistill(model))?.id;
   const distillRunning = game.activeRun?.kind === "distill";
+  const retiring = retireId
+    ? game.models.find((model) => model.id === retireId) ?? null
+    : null;
+  const retiringDrain = retiring
+    ? idleIds.has(retiring.id)
+      ? metrics.drain / Math.max(1, idle.length)
+      : 0
+    : 0;
 
   return (
+    <>
     <div className="flex flex-col gap-4">
       {!live && (
         <p className="flex items-start gap-2 rounded-md border border-border bg-background px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
@@ -247,6 +269,8 @@ export function ModelsPanel() {
                   <Categories scores={model.categoryScores} />
                 </div>
 
+                {model.revealed && <PreReleasePanel model={model} compact />}
+
                 <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
                   <div className="min-w-0">
                     <Mono className="block text-[11px] text-muted-foreground">
@@ -357,9 +381,9 @@ export function ModelsPanel() {
             const running =
               game.activeRun?.kind === "distill" &&
               game.activeRun.distillFrom === model.id;
-            const canDeprecate =
+            const canRetire =
               (model.status === "retired" || model.status === "mini") &&
-              !model.deprecated;
+              !model.deprecated && !isFreeServing;
             const statusLabel = t(
               `models.status.${model.status}` as MessageKey,
             );
@@ -466,17 +490,17 @@ export function ModelsPanel() {
                           : t("models.distill.button")}
                       </Button>
                     )}
-                    {canDeprecate && (
+                    {canRetire && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="xs"
-                        onClick={() => deprecateModel(model.id)}
-                        aria-label={t("models.deprecate.aria", { model: name })}
+                        onClick={() => setRetireId(model.id)}
+                        aria-label={t("models.retire.aria", { model: name })}
                         className="text-muted-foreground hover:text-red-300"
                       >
                         <Trash size={13} />
-                        {t("models.deprecate.button")}
+                        {t("models.retire")}
                       </Button>
                     )}
                   </div>
@@ -490,11 +514,13 @@ export function ModelsPanel() {
                       : t("models.distill.cost")}
                   </p>
                 )}
-                {canDeprecate && !model.deprecated && isFreeServing && (
-                  <p className="mt-1.5 text-[11px] leading-snug text-red-300">
-                    {t("models.deprecate.warn")}
-                  </p>
-                )}
+                {(model.status === "retired" || model.status === "mini") &&
+                  !model.deprecated &&
+                  isFreeServing && (
+                    <p className="mt-1.5 text-[11px] leading-snug text-red-300">
+                      {t("models.retire.needReassign")}
+                    </p>
+                  )}
               </article>
             );
           })
@@ -567,5 +593,63 @@ export function ModelsPanel() {
         </div>
       </section>
     </div>
+
+    <AlertDialog
+      open={retiring !== null}
+      onOpenChange={(open) => {
+        if (!open) setRetireId(null);
+      }}
+    >
+      <AlertDialogContent className="gap-4 rounded-lg border border-border bg-card p-5 ring-0 sm:max-w-md">
+        {retiring && (
+          <>
+            <AlertDialogHeader className="gap-2 text-left sm:place-items-start sm:text-left">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-red-400">
+                {t("models.retire")}
+              </p>
+              <AlertDialogTitle className="text-base font-semibold leading-tight tracking-tight sm:text-lg">
+                {t("models.retire.title", { model: displayName(retiring) })}
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-sm leading-relaxed text-muted-foreground">
+                {t("models.retire.desc")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="flex flex-col gap-1.5 rounded-md border border-border bg-background px-3 py-2.5 text-xs">
+              <Mono className="block text-primary">
+                {retiringDrain > 1e-9
+                  ? t("models.retire.saves", {
+                      value: formatNumber(retiringDrain, 2),
+                    })
+                  : t("models.retire.savesNone")}
+              </Mono>
+              <span className="text-muted-foreground">
+                {t("models.retire.costTrust")}
+              </span>
+              <span className="text-muted-foreground">
+                {retiring.servedFree
+                  ? t("models.retire.costChurn")
+                  : t("models.retire.costNoChurn")}
+              </span>
+            </div>
+            <AlertDialogFooter className="-mx-5 -mb-5 mt-1 flex flex-col-reverse gap-2 rounded-b-lg border-t border-border bg-background px-5 py-3 sm:flex-row sm:justify-end">
+              <AlertDialogCancel variant="outline" size="sm">
+                {t("models.retire.cancel")}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  deprecateModel(retiring.id);
+                  setRetireId(null);
+                }}
+              >
+                {t("models.retire.confirm")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        )}
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }

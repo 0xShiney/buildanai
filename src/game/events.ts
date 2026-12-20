@@ -1,8 +1,12 @@
 import { BALANCE } from "../data/balance";
+import { WORLD } from "../data/m4";
+import { RIVALS } from "../data/m3";
 import type {
   GameEvent,
   GameEventInput,
   GameState,
+  NewsItem,
+  NewsType,
   NoticeKey,
   NoticeTone,
 } from "./types";
@@ -35,4 +39,27 @@ export function enqueueEvent(state: GameState, event: GameEventInput): void {
   state.nextEventId += 1;
   state.events.push(full);
   state.events.sort((a, b) => a.day - b.day || a.id - b.id);
+}
+
+/** Add a news-feed item. Rival, world, stage, IPO, PPA, and coup news share it. */
+export function pushNewsItem(
+  state: GameState,
+  type: NewsType,
+  params: Record<string, string | number> = {},
+  options: { labId?: string; refId?: string; regionId?: NewsItem["regionId"] } = {},
+): NewsItem {
+  const item: NewsItem = {
+    id: `news-${state.nextNewsId}`,
+    day: state.day,
+    type,
+    params,
+    ...options,
+  };
+  state.nextNewsId += 1;
+  state.news.push(item);
+  const max = Math.max(RIVALS.maxNews, WORLD.maxNews);
+  if (state.news.length > max) {
+    state.news.splice(0, state.news.length - max);
+  }
+  return item;
 }

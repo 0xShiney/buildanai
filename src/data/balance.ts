@@ -1,4 +1,4 @@
-import type { FundingTierId, GpuTierId } from "../game/types";
+import type { GpuTierId } from "../game/types";
 
 /**
  * Every general balance number lives here. Plan pricing numbers live in
@@ -57,11 +57,6 @@ export const BALANCE = {
   },
   funding: {
     expiryDays: 10,
-    tiers: [
-      { id: "seed" as FundingTierId, threshold: 500, amount: 10_000 },
-      { id: "growth" as FundingTierId, threshold: 2_000, amount: 25_000 },
-      { id: "scale" as FundingTierId, threshold: 8_000, amount: 75_000 },
-    ],
   },
   loan: {
     negativeDaysLimit: 10,

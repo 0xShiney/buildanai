@@ -304,17 +304,26 @@ describe("serving cost and compute drain", () => {
     expect(deprecateModel(s, "missing")).toBe(s);
   });
 
-  it("deprecating the model that serves Free reassigns Free and churns 5% once", () => {
+  it("retiring a serving model requires reassignment first, then churns 5% once and costs trust", () => {
     let s = fleetState();
     s = addMiniFromFlagship(s);
     // Retired Nano serves Free explicitly.
     s = setFreeServingModel(s, "old-nano");
     expect(getFreeServingModel(s)?.id).toBe("old-nano");
     s.users = 1_000;
-    const next = deprecateModel(s, "old-nano");
-    expect(next.freeServingModelId).toBeNull();
+    const trustBefore = s.trust;
+    // M3: a serving model must be reassigned before it can be retired.
+    expect(deprecateModel(s, "old-nano")).toBe(s);
+
+    // Reassign Free to the mini first, then retire the old Nano.
+    const reassigned = setFreeServingModel(s, "mini-1");
+    expect(reassigned.freeServingModelId).toBe("mini-1");
+    const next = deprecateModel(reassigned, "old-nano");
+    expect(next.models.find((m) => m.id === "old-nano")?.deprecated).toBe(true);
+    expect(next.freeServingModelId).toBe("mini-1");
     expect(getFreeServingModel(next)?.id).toBe("mini-1");
     expect(next.users).toBeCloseTo(950, 10);
+    expect(next.trust).toBeCloseTo(trustBefore - 5, 10);
     expect(next.stats.releases).toBe(0);
     expect(next.notices.some((n) => n.key === "models.deprecateChurn")).toBe(
       true,

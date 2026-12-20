@@ -4,22 +4,30 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import * as engine from "@/game";
 import type {
+  ContinentId,
+  CoupChoice,
   DatasetId,
   DecisionChoice,
   GameState,
   GpuTierId,
+  IncidentResponse,
+  MapLayer,
   ModelId,
   NewGameInput,
   PanelId,
+  ProspectChoice,
   Speed,
+  WorldEventChoice,
 } from "@/game";
+import type { Locale } from "@/i18n";
 
 export const SAVE_KEY = "build-an-ai-save";
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 4;
 
 interface PersistedGameState {
   game: GameState | null;
   speed: Speed;
+  locale: Locale;
 }
 
 interface GameStore extends PersistedGameState {
@@ -27,6 +35,10 @@ interface GameStore extends PersistedGameState {
   activePanel: PanelId | null;
   fundingOfferId: string | null;
   resetDialogOpen: boolean;
+  /** M3 transient UI state (not persisted). */
+  newsDialogId: string | null;
+  mapLayer: MapLayer;
+  selectedRegionId: ContinentId | null;
   newGame: (input: NewGameInput) => void;
   resetGame: () => void;
   doTick: () => void;
@@ -70,6 +82,33 @@ interface GameStore extends PersistedGameState {
   distillModel: (sourceId: string) => void;
   setFreeServingModel: (modelId: string | null) => void;
   deprecateModel: (modelId: string) => void;
+  hireCandidate: (candidateId: string) => void;
+  fireStaff: (staffId: string) => void;
+  respondIncident: (response: IncidentResponse) => void;
+  setForcedCollection: (on: boolean) => void;
+  rentCloud: (units?: number) => void;
+  cancelCloud: (units?: number) => void;
+  buyDataCenter: (regionId: ContinentId) => void;
+  redTeamEval: (modelId: string) => void;
+  setModelSafetyShare: (modelId: string, safetyShare: number) => void;
+  matchPriceWar: (warId: string) => void;
+  resolvePoach: (matched: boolean) => void;
+  shipOpenWeights: (waveId: string) => void;
+  setLocale: (locale: Locale) => void;
+  setBusinessPrice: (price: number) => void;
+  pitchFunding: () => void;
+  goPublic: () => void;
+  startPpa: () => void;
+  resolveProspect: (choice: ProspectChoice, privateDeploy: boolean) => void;
+  respondWorldEvent: (choice: WorldEventChoice) => void;
+  resolveCoup: (choice: CoupChoice) => void;
+  acceptAcquisition: () => void;
+  declineAcquisition: () => void;
+  dismissEnding: () => void;
+  openNews: (newsId: string) => void;
+  closeNews: () => void;
+  setMapLayer: (layer: MapLayer) => void;
+  selectRegion: (regionId: ContinentId | null) => void;
 }
 
 function migratePersisted(
@@ -82,6 +121,7 @@ function migratePersisted(
   return {
     game: game ?? null,
     speed: state.speed === 2 || state.speed === 4 ? state.speed : 1,
+    locale: state.locale === "id" ? "id" : "en",
   };
 }
 
@@ -99,10 +139,14 @@ export const useGameStore = create<GameStore>()(
       return {
         game: null,
         speed: 1,
+        locale: "en",
         paused: false,
         activePanel: null,
         fundingOfferId: null,
         resetDialogOpen: false,
+        newsDialogId: null,
+        mapLayer: "dc",
+        selectedRegionId: null,
 
         newGame: (input) =>
           set(() => ({
@@ -112,6 +156,9 @@ export const useGameStore = create<GameStore>()(
             activePanel: "hq",
             fundingOfferId: null,
             resetDialogOpen: false,
+            newsDialogId: null,
+            mapLayer: "dc",
+            selectedRegionId: null,
           })),
 
         resetGame: () =>
@@ -122,6 +169,9 @@ export const useGameStore = create<GameStore>()(
             activePanel: null,
             fundingOfferId: null,
             resetDialogOpen: false,
+            newsDialogId: null,
+            mapLayer: "dc",
+            selectedRegionId: null,
           })),
 
         doTick: () =>
@@ -212,6 +262,50 @@ export const useGameStore = create<GameStore>()(
           apply((game) => engine.setFreeServingModel(game, modelId)),
         deprecateModel: (modelId) =>
           apply((game) => engine.deprecateModel(game, modelId)),
+        hireCandidate: (candidateId) =>
+          apply((game) => engine.hireCandidate(game, candidateId)),
+        fireStaff: (staffId) =>
+          apply((game) => engine.fireStaff(game, staffId)),
+        respondIncident: (response) =>
+          apply((game) => engine.respondIncident(game, response)),
+        setForcedCollection: (on) =>
+          apply((game) => engine.setForcedCollection(game, on)),
+        rentCloud: (units) => apply((game) => engine.rentCloud(game, units)),
+        cancelCloud: (units) =>
+          apply((game) => engine.cancelCloud(game, units)),
+        buyDataCenter: (regionId) =>
+          apply((game) => engine.buyDataCenter(game, regionId)),
+        redTeamEval: (modelId) =>
+          apply((game) => engine.redTeamEval(game, modelId)),
+        setModelSafetyShare: (modelId, safetyShare) =>
+          apply((game) => engine.setModelSafetyShare(game, modelId, safetyShare)),
+        matchPriceWar: (warId) =>
+          apply((game) => engine.matchPriceWar(game, warId)),
+        resolvePoach: (matched) =>
+          apply((game) => engine.resolvePoach(game, matched)),
+        shipOpenWeights: (waveId) =>
+          apply((game) => engine.shipOpenWeights(game, waveId)),
+        setLocale: (locale) => set(() => ({ locale })),
+        setBusinessPrice: (price) =>
+          apply((game) => engine.setBusinessPrice(game, price)),
+        pitchFunding: () => apply((game) => engine.pitchFunding(game)),
+        goPublic: () => apply((game) => engine.goPublic(game)),
+        startPpa: () => apply((game) => engine.startPpa(game)),
+        resolveProspect: (choice, privateDeploy) =>
+          apply((game) => engine.resolveProspect(game, choice, privateDeploy)),
+        respondWorldEvent: (choice) =>
+          apply((game) => engine.respondWorldEvent(game, choice)),
+        resolveCoup: (choice) =>
+          apply((game) => engine.resolveCoup(game, choice)),
+        acceptAcquisition: () =>
+          apply((game) => engine.acceptAcquisition(game)),
+        declineAcquisition: () =>
+          apply((game) => engine.declineAcquisition(game)),
+        dismissEnding: () => apply((game) => engine.dismissEnding(game)),
+        openNews: (newsId) => set(() => ({ newsDialogId: newsId })),
+        closeNews: () => set(() => ({ newsDialogId: null })),
+        setMapLayer: (layer) => set(() => ({ mapLayer: layer })),
+        selectRegion: (regionId) => set(() => ({ selectedRegionId: regionId })),
       };
     },
     {
@@ -222,6 +316,7 @@ export const useGameStore = create<GameStore>()(
       partialize: (state): PersistedGameState => ({
         game: state.game,
         speed: state.speed,
+        locale: state.locale,
       }),
       migrate: migratePersisted,
     },

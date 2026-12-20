@@ -2,7 +2,7 @@ import type { PlanId } from "../game/types";
 
 /**
  * Plan definitions are data-driven so Business and Enterprise can drop in
- * later without UI rewrites.
+ * without UI rewrites.
  */
 export interface PlanDef {
   id: PlanId;
@@ -13,7 +13,7 @@ export interface PlanDef {
   defaultPrice: number;
   minPrice: number;
   maxPrice: number;
-  /** Daily message limit. Unused for API. */
+  /** Daily message limit. Unused for API and Business. */
   defaultLimit: number;
   minLimit: number;
   maxLimit: number;
@@ -60,6 +60,17 @@ export const PLANS: readonly PlanDef[] = [
     defaultPrice: 0.6,
     minPrice: 0,
     maxPrice: 10,
+    defaultLimit: 0,
+    minLimit: 0,
+    maxLimit: 0,
+  },
+  {
+    id: "business",
+    kind: "subscription",
+    computeWeight: 4,
+    defaultPrice: 25,
+    minPrice: 5,
+    maxPrice: 200,
     defaultLimit: 0,
     minLimit: 0,
     maxLimit: 0,

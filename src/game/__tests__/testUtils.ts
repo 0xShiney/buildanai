@@ -47,6 +47,12 @@ export function makeModelRecord(
     inferenceWeight?: number;
     distilledFrom?: string;
     deprecated?: boolean;
+    servedFree?: boolean;
+    gapBase?: number;
+    gap?: number;
+    safetyShare?: number;
+    redTeamDone?: boolean;
+    trueCapabilityRevealed?: boolean;
   } = {},
 ): ModelRecord {
   const tier = getModelTier(tierId);
@@ -66,6 +72,14 @@ export function makeModelRecord(
     createdDay: state.day,
     ...(options.distilledFrom ? { distilledFrom: options.distilledFrom } : {}),
     ...(options.deprecated ? { deprecated: true } : {}),
+    ...(options.servedFree !== undefined ? { servedFree: options.servedFree } : {}),
+    ...(options.gapBase !== undefined ? { gapBase: options.gapBase } : {}),
+    ...(options.gap !== undefined ? { gap: options.gap } : {}),
+    ...(options.safetyShare !== undefined ? { safetyShare: options.safetyShare } : {}),
+    ...(options.redTeamDone !== undefined ? { redTeamDone: options.redTeamDone } : {}),
+    ...(options.trueCapabilityRevealed !== undefined
+      ? { trueCapabilityRevealed: options.trueCapabilityRevealed }
+      : {}),
   };
 }
 

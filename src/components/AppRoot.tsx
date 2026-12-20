@@ -3,13 +3,15 @@
 import { useEffect, useState } from "react";
 import { GameScreen } from "@/components/game/GameScreen";
 import { Onboarding } from "@/components/onboarding/Onboarding";
-import { t } from "@/i18n";
+import { setLocale, t } from "@/i18n";
 import { useGameStore } from "@/store/useGameStore";
 
 export function AppRoot() {
   const [ready, setReady] = useState(false);
   const game = useGameStore((state) => state.game);
+  const locale = useGameStore((state) => state.locale);
   const brand = game?.company.logo.color;
+  setLocale(locale);
 
   useEffect(() => {
     let cancelled = false;
@@ -38,7 +40,7 @@ export function AppRoot() {
     );
   }
 
-  if (!game) return <Onboarding />;
+  if (!game) return <Onboarding key={locale} />;
 
-  return <GameScreen />;
+  return <GameScreen key={locale} />;
 }

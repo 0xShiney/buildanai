@@ -3,8 +3,10 @@
 import {
   ArrowCounterClockwise,
   ArrowUUpLeft,
+  Atom,
   Check,
   Cpu,
+  Cloud,
   Fan,
   HardDrives,
   Snowflake,
@@ -16,8 +18,21 @@ import { Mono } from "@/components/ui/mono";
 import { Switch } from "@/components/ui/switch";
 import { BALANCE } from "@/data/balance";
 import { getGpuTier, GPU_TIERS } from "@/data/gpus";
+import { PPA, WORLD } from "@/data/m4";
 import { AllocationSlider } from "@/components/training/AllocationSlider";
-import { getMetrics, type GpuTierId } from "@/game";
+import {
+  canBuyGpuTier,
+  getCloudCap,
+  getCloudDailyCost,
+  getEffectiveCloudCompute,
+  getGpuPrice,
+  getMetrics,
+  getPowerBill,
+  getWorldEffectDays,
+  isGpuExportBlocked,
+  isPpaAvailable,
+  type GpuTierId,
+} from "@/game";
 import { t, type MessageKey } from "@/i18n";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -51,10 +66,17 @@ export function HqPanel() {
   const upgradeCooling = useGameStore((state) => state.upgradeCooling);
   const setBreaker = useGameStore((state) => state.setBreaker);
   const setResetDialogOpen = useGameStore((state) => state.setResetDialogOpen);
+  const rentCloud = useGameStore((state) => state.rentCloud);
+  const cancelCloud = useGameStore((state) => state.cancelCloud);
+  const startPpa = useGameStore((state) => state.startPpa);
 
   if (!game) return null;
 
   const metrics = getMetrics(game);
+  const cloudRented = getEffectiveCloudCompute(game);
+  const cloudDailyCost = getCloudDailyCost(game);
+  const cloudCap = getCloudCap(game);
+  const ownedCompute = metrics.hqRawCompute;
   const rack = game.rack;
   const city = metrics.city;
   const rackFull = rack.gpus.length >= BALANCE.gpuSlots;
@@ -71,6 +93,44 @@ export function HqPanel() {
   const canAffordCooling = game.cash + EPS >= BALANCE.cooling.cracCost;
   const pricePower = formatMoney(BALANCE.power.upgradeCost);
   const priceCrac = formatMoney(BALANCE.cooling.cracCost);
+  const worldDays = getWorldEffectDays(game);
+  const worldBanners: { key: string; text: string }[] = [];
+  if (worldDays.chipShortage > 0) {
+    worldBanners.push({
+      key: "chipShortage",
+      text: t("world.chip.label", {
+        pct: Math.round((WORLD.chipShortage.priceMult - 1) * 100),
+        days: worldDays.chipShortage,
+      }),
+    });
+  }
+  if (worldDays.exportControls > 0) {
+    worldBanners.push({
+      key: "exportControls",
+      text: t("world.export.label", { days: worldDays.exportControls }),
+    });
+  }
+  if (worldDays.heatWave > 0) {
+    worldBanners.push({
+      key: "heatWave",
+      text: t("world.heat.label", {
+        bonus: WORLD.heatWave.bonusC,
+        days: worldDays.heatWave,
+      }),
+    });
+  }
+  if (worldDays.outage > 0) {
+    worldBanners.push({
+      key: "outage",
+      text: t("world.outage.label", { days: worldDays.outage }),
+    });
+  }
+  const bill = getPowerBill(game);
+  const ppaCost = formatMoney(PPA.cost);
+  const ppaAvailable = isPpaAvailable(game);
+  const ppaBuilding = game.ppaStatus === "building";
+  const ppaActive = game.ppaStatus === "active";
+  const ppaAffordable = game.cash + EPS >= PPA.cost;
 
   let breakerHint = "";
   if (rack.breakerTripped) {
@@ -124,8 +184,125 @@ export function HqPanel() {
         ))}
       </div>
 
+      {worldBanners.length > 0 && (
+        <div className="flex flex-col gap-1.5" role="status">
+          {worldBanners.map((banner) => (
+            <p
+              key={banner.key}
+              className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-medium leading-snug text-amber-200"
+            >
+              <Warning size={13} className="shrink-0" />
+              {banner.text}
+            </p>
+          ))}
+        </div>
+      )}
+
       <section className="surface p-3">
         <AllocationSlider />
+      </section>
+
+      {/* Cloud rental */}
+      <section className="surface p-4" data-tutorial="cloud-rental">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <Cloud size={15} className="shrink-0 text-primary" />
+              {t("hq.cloud.title")}
+            </h3>
+            <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+              {t("hq.cloud.desc")}
+            </p>
+          </div>
+          <Mono
+            className={cn(
+              "shrink-0 text-sm font-semibold",
+              cloudRented > EPS || cloudDailyCost > EPS
+                ? "text-foreground"
+                : "text-muted-foreground",
+            )}
+          >
+            {t("hq.cloud.cost", {
+              value: formatMoney(cloudDailyCost, { decimals: 2 }),
+            })}
+          </Mono>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
+          <div className="min-w-0">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {t("hq.cloud.owned")}
+            </p>
+            <Mono className="mt-0.5 block truncate text-xs font-medium">
+              {fmtCompute(ownedCompute)}
+            </Mono>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {t("hq.cloud.rented")}
+            </p>
+            <Mono className="mt-0.5 block truncate text-xs font-medium text-primary">
+              {fmtCompute(cloudRented)}
+            </Mono>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+              {t("hq.cloud.cap")}
+            </p>
+            <Mono className="mt-0.5 block truncate text-xs font-medium">
+              {fmtCompute(cloudCap)}
+            </Mono>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={cloudRented >= cloudCap - EPS}
+            onClick={() => rentCloud(1)}
+            aria-label={t("hq.cloud.rentAria")}
+          >
+            {t("hq.cloud.rent")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={cloudRented <= EPS}
+            onClick={() => cancelCloud(1)}
+            className="bg-background"
+          >
+            {t("hq.cloud.cancel")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={cloudRented <= EPS}
+            onClick={() => cancelCloud()}
+            className="bg-background"
+          >
+            {t("hq.cloud.cancelAll")}
+          </Button>
+        </div>
+
+        {cloudRented >= cloudCap - EPS && cloudCap > EPS && (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("hq.cloud.full")}
+          </p>
+        )}
+        {cloudRented <= EPS && (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("hq.cloud.none")}
+          </p>
+        )}
+        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+          {t("hq.cloud.costNote")}
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          {t("hq.cloud.latencyNote")}
+        </p>
       </section>
 
       {/* Rack */}
@@ -542,8 +719,17 @@ export function HqPanel() {
         <div className="mt-3 flex flex-col gap-2">
           {GPU_TIERS.map((tier) => {
             const name = gpuName(tier.id);
-            const price = formatMoney(tier.price);
-            const affordable = game.cash + EPS >= tier.price;
+            const priceValue = getGpuPrice(game, tier.id);
+            const price = formatMoney(priceValue);
+            const affordable = game.cash + EPS >= priceValue;
+            const buyable = canBuyGpuTier(game, tier.id);
+            const exportBlocked = isGpuExportBlocked(game, tier.id);
+            const needsPpa = tier.requiresPpa && !ppaActive;
+            const blockNote = exportBlocked
+              ? t("gpu.blockedExport")
+              : needsPpa
+                ? t("ppa.t5Locked")
+                : null;
             return (
               <div
                 key={tier.id}
@@ -572,7 +758,7 @@ export function HqPanel() {
                   <Mono
                     className={cn(
                       "text-xs font-medium",
-                      affordable ? "text-foreground" : "text-red-400",
+                      affordable && buyable ? "text-foreground" : "text-red-400",
                     )}
                   >
                     {price}
@@ -580,17 +766,80 @@ export function HqPanel() {
                   <Button
                     type="button"
                     size="sm"
-                    disabled={!affordable}
+                    disabled={!affordable || !buyable}
                     onClick={() => buyGpu(tier.id)}
                     aria-label={t("hq.shop.buyAria", { gpu: name, price })}
                   >
                     {t("hq.shop.buy")}
                   </Button>
+                  {blockNote && (
+                    <span className="max-w-[110px] text-right text-[10px] leading-tight text-red-400">
+                      {blockNote}
+                    </span>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
+      </section>
+
+      {/* Nuclear PPA: unlocks at Frontier, cuts power tariff × 0.3 after 90 days. */}
+      <section className="surface p-4" data-tutorial="ppa-card">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <Atom size={15} className="shrink-0 text-primary" />
+              {t("ppa.title")}
+            </h3>
+            <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+              {ppaActive
+                ? t("ppa.active")
+                : ppaBuilding
+                  ? t("ppa.building", { day: game.ppaReadyDay ?? 0 })
+                  : t("ppa.desc", {
+                      days: PPA.buildDays,
+                      factor: formatNumber(PPA.tariffFactor, 1),
+                    })}
+            </p>
+          </div>
+          {ppaActive && (
+            <Mono className="shrink-0 rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-primary">
+              {t("ppa.badge")}
+            </Mono>
+          )}
+        </div>
+        {!ppaActive && (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("ppa.bill", {
+              current: formatMoney(bill.current, { decimals: 2 }),
+              after: formatMoney(bill.withPpa, { decimals: 2 }),
+            })}
+          </p>
+        )}
+        {game.ppaStatus === "none" && ppaAvailable ? (
+          <div className="mt-3 flex flex-col gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              disabled={!ppaAffordable}
+              onClick={startPpa}
+              className="w-full justify-between"
+            >
+              <span>{t("ppa.start", { cost: ppaCost })}</span>
+              <Mono>{ppaCost}</Mono>
+            </Button>
+            {!ppaAffordable && (
+              <p className="text-[11px] text-red-400">
+                {t("ppa.needCash", { cost: ppaCost })}
+              </p>
+            )}
+          </div>
+        ) : game.ppaStatus === "none" ? (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("ppa.locked")}
+          </p>
+        ) : null}
       </section>
 
       <Button
