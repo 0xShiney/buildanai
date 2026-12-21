@@ -3,17 +3,14 @@ import { BALANCE } from "../../data/balance";
 import { PPA } from "../../data/m4";
 import { getGpuTier } from "../../data/gpus";
 import {
-  acceptOffer,
   acquireDataset,
   buyGpu,
-  declineAcquisition,
-  declineOffer,
+  deprecateModel,
   dismissEnding,
   dismissGoalSummary,
   getBlockingModal,
   getIpoReadiness,
   getMetrics,
-  getPendingFundingOffer,
   getUnrevealedModel,
   goPublic,
   hireCandidate,
@@ -22,13 +19,11 @@ import {
   isModelUnlocked,
   isPpaAvailable,
   markModelRevealed,
+  redTeamEval,
   releaseModel,
   resolveCoup,
   resolveDecision,
-  resolvePoach,
-  resolveProspect,
   respondIncident,
-  respondWorldEvent,
   runTeaser,
   setApiPrice,
   setBreaker,
@@ -47,7 +42,7 @@ import {
   type GpuTierId,
   type ModelId,
 } from "../index";
-import { makeGame } from "./testUtils";
+import { makeGame, pumpInbox } from "./testUtils";
 
 /**
  * A scripted "reasonable player" bot for the M4 Garage → IPO playtest.
@@ -60,9 +55,55 @@ interface RunLog {
   days: number;
 }
 
+const BASE_SALARY: Record<string, number> = {
+  researcher: 120,
+  mlEngineer: 110,
+  dataEngineer: 100,
+  infra: 110,
+  sales: 150,
+  marketing: 130,
+  safety: 120,
+};
+
 function handleModals(state: GameState, milestones: RunLog["milestones"]): GameState {
   let s = state;
-  for (let guard = 0; guard < 80; guard += 1) {
+  for (let guard = 0; guard < 120; guard += 1) {
+    // M5: actionable items live in the inbox and never pause the game. The
+    // bot answers them like a player would.
+    const fundingBefore = s.stats.fundingRaised;
+    const signedBefore = s.stats.enterpriseSigned;
+    s = pumpInbox(s, {
+      funding: "accept",
+      prospect: "accept",
+      poach: (game, pending) => {
+        const member = game.staff.find((m) => m.id === pending.staffId);
+        const base = member ? BASE_SALARY[member.role] ?? 150 : 150;
+        const worthKeeping = member
+          ? ["sales", "safety", "dataEngineer", "researcher"].includes(member.role)
+          : false;
+        return worthKeeping && pending.offeredSalary <= base * 1.35 && game.cash >= 30_000;
+      },
+      worldEvent: (game, event) => {
+        if (event.type === "dataLawsuit") {
+          return game.cash >= (event.fine ?? 0) * 2 ? "fight" : "settle";
+        }
+        if (event.type === "gridOutage") return "sacrificeFree";
+        return "rideOut";
+      },
+      acquisition: "decline",
+      opportunity: "auto",
+      research: "all",
+      skipNewTips: true,
+    });
+    if (s.stats.fundingRaised > fundingBefore && fundingBefore === 0) {
+      milestones.push({ label: "Preseed accepted", day: s.day });
+    }
+    if (s.stats.enterpriseSigned > signedBefore) {
+      milestones.push({
+        label: `Enterprise contract #${s.stats.enterpriseSigned}`,
+        day: s.day,
+      });
+    }
     const modal = getBlockingModal(s);
     if (!modal) return s;
     if (modal === "decision") {
@@ -71,57 +112,13 @@ function handleModals(state: GameState, milestones: RunLog["milestones"]): GameS
     } else if (modal === "reveal") {
       const model = getUnrevealedModel(s)!;
       s = markModelRevealed(s, model.id);
-    } else if (modal === "funding") {
-      const offer = getPendingFundingOffer(s)!;
-      if (offer.roundId === "preseed") {
-        s = acceptOffer(s, offer.id);
-        milestones.push({ label: "Preseed accepted", day: s.day });
-      } else {
-        s = declineOffer(s, offer.id);
-      }
     } else if (modal === "goal") {
       s = dismissGoalSummary(s);
     } else if (modal === "incident") {
       s = respondIncident(s, s.cash >= 2_000 ? "postmortem" : "deny");
-    } else if (modal === "poach") {
-      // Match only cheap asks; repeated matches compound salaries.
-      const pending = s.pendingPoach!;
-      const baseSalary: Record<string, number> = {
-        researcher: 120,
-        mlEngineer: 110,
-        dataEngineer: 100,
-        infra: 110,
-        sales: 150,
-        marketing: 130,
-        safety: 120,
-      };
-      const member = s.staff.find((m) => m.id === pending.staffId);
-      const base = member ? baseSalary[member.role] ?? 150 : 150;
-      const worthKeeping = member ? ["sales", "safety", "dataEngineer", "researcher"].includes(member.role) : false;
-      s = resolvePoach(s, worthKeeping && pending.offeredSalary <= base * 1.35 && s.cash >= 30_000);
-    } else if (modal === "prospect") {
-      const hadContract = s.stats.enterpriseSigned;
-      s = resolveProspect(s, "accept", false);
-      if (s.stats.enterpriseSigned > hadContract) {
-        milestones.push({
-          label: `Enterprise contract #${s.stats.enterpriseSigned}`,
-          day: s.day,
-        });
-      }
-    } else if (modal === "worldEvent") {
-      const event = s.world.pendingEvent!;
-      let choice: Parameters<typeof respondWorldEvent>[1] = "rideOut";
-      if (event.type === "dataLawsuit") {
-        choice = s.cash >= (event.fine ?? 0) * 2 ? "fight" : "settle";
-      } else if (event.type === "gridOutage") {
-        choice = "sacrificeFree";
-      }
-      s = respondWorldEvent(s, choice);
     } else if (modal === "coup") {
       s = resolveCoup(s, "stepAside");
       milestones.push({ label: "Board coup (stepped aside)", day: s.day });
-    } else if (modal === "acquisition") {
-      s = declineAcquisition(s);
     } else if (modal === "ending") {
       s = dismissEnding(s);
     } else {
@@ -131,7 +128,7 @@ function handleModals(state: GameState, milestones: RunLog["milestones"]): GameS
   return s;
 }
 
-const TIER_ORDER: ModelId[] = ["nano", "small", "medium"];
+const TIER_ORDER: ModelId[] = ["nano", "small", "medium", "large"];
 
 function manage(
   state: GameState,
@@ -156,6 +153,14 @@ function manage(
         s = next;
         if (firstOfTier) milestones.push({ label: `Released ${trained.tierId}`, day: s.day });
       }
+    }
+  }
+
+  // M5: a growing pile of retired models adds inference drain. Deprecate them.
+  for (const model of s.models) {
+    if (model.status === "retired" && !model.deprecated) {
+      const next = deprecateModel(s, model.id);
+      if (next !== s) s = next;
     }
   }
 
@@ -184,13 +189,24 @@ function manage(
     s = upgradePower(s);
   }
 
+  // --- Research points: red-team each fresh model once for +10 RP. ---
+  for (const model of s.models) {
+    if (model.status === "trained" && !model.redTeamDone && s.cash > 3_000) {
+      const next = redTeamEval(s, model.id);
+      if (next !== s) s = next;
+    }
+  }
+
   // --- GPUs: rebuild the rack to the best config under the heat and power caps. ---
   {
     const cap = s.rack.powerCapacityKW;
     const maxKw = Math.min(cap, (79.5 - metrics.city.ambientC) / metrics.coolingK);
     const tiers: GpuTierId[] = ["t5", "t4", "t3", "t2", "t1"];
+    // M5: T5 now needs an active PPA AND Custom Silicon research.
+    const t5Ok =
+      s.ppaStatus === "active" && s.research.unlocked.includes("customSilicon");
     const allowed = (id: GpuTierId) =>
-      (id !== "t5" || s.ppaStatus === "active") &&
+      (id !== "t5" || t5Ok) &&
       (s.rack.powerCapacityKW >= BALANCE.power.upgradedCapacityKW - 1e-9 || id !== "t4") &&
       (s.rack.powerCapacityKW >= BALANCE.power.upgradedCapacityKW - 1e-9 || id !== "t5");
     const currentCompute = s.rack.gpus.reduce(
@@ -318,7 +334,8 @@ function manage(
       m.effectiveCompute > 0
         ? Math.floor((1 - (m.demand * 1.4) / m.effectiveCompute) * 100)
         : 50;
-    const share = Math.max(20, Math.min(50, safe));
+    // Let inference take up to 90% when Free demand is near capacity.
+    const share = Math.max(10, Math.min(50, safe));
     if (s.trainingShare !== share) s = setTrainingShare(s, share);
   }
 
@@ -346,7 +363,11 @@ function manage(
           break;
         }
       }
-      if (!tier) tier = "medium";
+      if (!tier) {
+        // No new tier yet: keep training the best unlocked tier for RP.
+        const unlocked = [...TIER_ORDER].reverse().filter((id) => isModelUnlocked(s, id));
+        tier = unlocked[0] ?? "nano";
+      }
       const dataset = isDatasetOwned(s, "licensed")
         ? "licensed"
         : isDatasetOwned(s, "curated")
@@ -376,7 +397,7 @@ function playGarageToIpo(seed: number): RunLog {
   s = setTrainingShare(s, 50);
   const bot = { lastTeaserDay: -10 };
   let day = 0;
-  for (; day < 2500; day += 1) {
+  for (; day < 4000; day += 1) {
     s = handleModals(s, milestones);
     if (s.gameOver) break;
     if (s.stage === "ipo") break;

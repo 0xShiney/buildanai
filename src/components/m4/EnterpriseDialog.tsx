@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import {
-  BlockingDialogContent,
+  ActionDialogContent,
   DialogEyebrow,
   StatCell,
 } from "@/components/ui/blocking-dialog";
@@ -20,7 +20,7 @@ import { formatMoney } from "@/lib/format";
 import { useGameStore } from "@/store/useGameStore";
 
 /** Enterprise prospect: sign, counter once (+25%, 30% walk-away), or decline. */
-export function EnterpriseDialog() {
+export function EnterpriseDialog({ onClose }: { onClose: () => void }) {
   const game = useGameStore((state) => state.game);
   const resolveProspect = useGameStore((state) => state.resolveProspect);
   const [privateDeploy, setPrivateDeploy] = useState(false);
@@ -35,8 +35,13 @@ export function EnterpriseDialog() {
   const daily = value / ENTERPRISE.contractDays;
 
   return (
-    <Dialog open onOpenChange={() => {}}>
-      <BlockingDialogContent>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ActionDialogContent>
         <div className="p-5 sm:p-6">
           <DialogEyebrow>{t("prospect.eyebrow")}</DialogEyebrow>
           <DialogTitle className="mt-2 text-lg font-semibold leading-tight tracking-tight">
@@ -121,7 +126,7 @@ export function EnterpriseDialog() {
             </Button>
           </div>
         </div>
-      </BlockingDialogContent>
+      </ActionDialogContent>
     </Dialog>
   );
 }

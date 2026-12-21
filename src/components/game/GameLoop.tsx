@@ -36,7 +36,6 @@ export function GameLoop() {
         !game ||
         store.paused ||
         document.hidden ||
-        store.fundingOfferId !== null ||
         store.newsDialogId !== null ||
         getBlockingModal(game) !== null;
 
@@ -54,7 +53,6 @@ export function GameLoop() {
           if (
             !after.game ||
             after.paused ||
-            after.fundingOfferId !== null ||
             after.newsDialogId !== null ||
             getBlockingModal(after.game) !== null
           ) {
@@ -79,7 +77,6 @@ export function GameLoop() {
       if (isTypingTarget(event.target)) return;
       const store = useGameStore.getState();
       if (!store.game) return;
-      if (store.fundingOfferId !== null) return;
       if (getBlockingModal(store.game) !== null) return;
       event.preventDefault();
       store.togglePause();

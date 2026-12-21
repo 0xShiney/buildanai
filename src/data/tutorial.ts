@@ -191,6 +191,41 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
     target: "hud-equity",
     condition: "once",
   },
+  {
+    id: "inboxMail",
+    priority: 43,
+    panel: "inbox",
+    target: "inbox-list",
+    condition: "once",
+  },
+  {
+    id: "worldInbox",
+    priority: 39,
+    panel: "inbox",
+    target: "inbox-list",
+    condition: "once",
+  },
+  {
+    id: "research",
+    priority: 31,
+    panel: "research",
+    target: "research-tree",
+    condition: "once",
+  },
+  {
+    id: "firstRp",
+    priority: 29,
+    panel: "research",
+    target: "research-rp",
+    condition: "once",
+  },
+  {
+    id: "dcMode",
+    priority: 20,
+    panel: "hq",
+    target: "dc-mode",
+    condition: "once",
+  },
 ];
 
 export function getTutorialStep(id: TutorialStepId): TutorialStepDef {

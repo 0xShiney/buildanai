@@ -371,6 +371,9 @@ describe("nuclear PPA and T5", () => {
     expect(canBuyGpuTier(s, "t5")).toBe(false);
 
     s.ppaStatus = "active";
+    // M5: active PPA is required but not enough; Custom Silicon research also unlocks T5.
+    expect(canBuyGpuTier(s, "t5")).toBe(false);
+    s.research.unlocked.push("customSilicon");
     expect(canBuyGpuTier(s, "t5")).toBe(true);
     const bought = buyGpu(s, "t5");
     expect(bought.rack.inventory).toContain("t5");

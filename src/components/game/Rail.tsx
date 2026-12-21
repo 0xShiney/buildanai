@@ -6,6 +6,8 @@ import {
   ChartLineUp,
   Cube,
   Database,
+  EnvelopeSimple,
+  Flask,
   HandCoins,
   Tag,
   Trophy,
@@ -14,19 +16,21 @@ import {
 } from "@phosphor-icons/react";
 import { NewsFeed } from "@/components/rivals/NewsFeed";
 import { Button } from "@/components/ui/button";
-import { getUnlockedPanels, type PanelId } from "@/game";
+import { getUnlockedPanels, getUnreadInboxCount, type PanelId } from "@/game";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useGameStore } from "@/store/useGameStore";
 
 const PANEL_ICONS: Record<PanelId, Icon> = {
   hq: Buildings,
+  inbox: EnvelopeSimple,
   data: Database,
   training: ChartLineUp,
   staff: UsersThree,
   models: Cube,
   pricing: Tag,
   leaderboard: Trophy,
+  research: Flask,
   funding: HandCoins,
 };
 
@@ -40,6 +44,7 @@ export function Rail() {
 
   if (!game) return null;
   const panels = getUnlockedPanels(game);
+  const unread = getUnreadInboxCount(game);
 
   return (
     <nav
@@ -73,7 +78,15 @@ export function Rail() {
                 weight={active ? "fill" : "regular"}
                 className={active ? "shrink-0 text-primary" : "shrink-0"}
               />
-              <span className="truncate">{t(`nav.${panel}`)}</span>
+              <span className="min-w-0 flex-1 truncate">{t(`nav.${panel}`)}</span>
+              {panel === "inbox" && unread > 0 && (
+                <span
+                  aria-label={t("inbox.unreadAria", { count: unread })}
+                  className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground"
+                >
+                  {unread}
+                </span>
+              )}
             </button>
           );
         })}
@@ -122,6 +135,7 @@ export function MobileNav() {
 
   if (!game) return null;
   const panels = getUnlockedPanels(game);
+  const unread = getUnreadInboxCount(game);
 
   return (
     <nav
@@ -149,11 +163,21 @@ export function MobileNav() {
                 className="absolute inset-x-3 top-0 h-[2px] rounded-full bg-primary"
               />
             )}
-            <Icon
-              size={19}
-              weight={active ? "fill" : "regular"}
-              className={active ? "shrink-0 text-primary" : "shrink-0"}
-            />
+            <span className="relative">
+              <Icon
+                size={19}
+                weight={active ? "fill" : "regular"}
+                className={active ? "shrink-0 text-primary" : "shrink-0"}
+              />
+              {panel === "inbox" && unread > 0 && (
+                <span
+                  aria-label={t("inbox.unreadAria", { count: unread })}
+                  className="absolute -right-2 -top-1.5 min-w-[14px] rounded-full bg-primary px-1 text-center text-[9px] font-semibold leading-[14px] text-primary-foreground"
+                >
+                  {unread}
+                </span>
+              )}
+            </span>
             <span className="w-full truncate text-center">{t(`nav.${panel}`)}</span>
           </button>
         );

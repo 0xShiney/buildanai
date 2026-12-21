@@ -7,6 +7,7 @@ import type {
   ContinentId,
   CoupChoice,
   DatasetId,
+  DcMode,
   DecisionChoice,
   GameState,
   GpuTierId,
@@ -22,7 +23,7 @@ import type {
 import type { Locale } from "@/i18n";
 
 export const SAVE_KEY = "build-an-ai-save";
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 interface PersistedGameState {
   game: GameState | null;
@@ -33,7 +34,8 @@ interface PersistedGameState {
 interface GameStore extends PersistedGameState {
   paused: boolean;
   activePanel: PanelId | null;
-  fundingOfferId: string | null;
+  /** Inbox thread or dialog currently open (transient, not persisted). */
+  inboxThreadId: string | null;
   resetDialogOpen: boolean;
   /** M3 transient UI state (not persisted). */
   newsDialogId: string | null;
@@ -42,13 +44,17 @@ interface GameStore extends PersistedGameState {
   newGame: (input: NewGameInput) => void;
   resetGame: () => void;
   doTick: () => void;
-  buyGpu: (tierId: GpuTierId) => void;
-  installGpu: (inventoryIndex?: number) => void;
-  uninstallGpu: (instanceId: string) => void;
-  toggleGpu: (instanceId: string) => void;
-  upgradePower: () => void;
-  upgradeCooling: () => void;
-  setBreaker: (on: boolean) => void;
+  buyGpu: (tierId: GpuTierId, dcId?: string) => void;
+  installGpu: (inventoryIndex?: number, dcId?: string) => void;
+  uninstallGpu: (instanceId: string, dcId?: string) => void;
+  toggleGpu: (instanceId: string, dcId?: string) => void;
+  upgradePower: (dcId?: string) => void;
+  upgradeCooling: (dcId?: string) => void;
+  setBreaker: (on: boolean, dcId?: string) => void;
+  setDcMode: (dcId: string, mode: DcMode) => void;
+  unlockResearchNode: (nodeId: string) => void;
+  negotiateOffer: (offerId: string) => void;
+  respondOpportunity: (accept: boolean) => void;
   acquireDataset: (datasetId: DatasetId) => void;
   startTraining: (modelId: ModelId, datasetId: DatasetId) => void;
   resolveDecision: (choice: DecisionChoice) => void;
@@ -65,6 +71,8 @@ interface GameStore extends PersistedGameState {
   closePanel: () => void;
   openFundingOffer: (offerId: string) => void;
   closeFundingOffer: () => void;
+  openThread: (threadId: string) => void;
+  closeThread: () => void;
   setResetDialogOpen: (open: boolean) => void;
   setTrainingShare: (share: number) => void;
   setPlanPrice: (plan: "plus" | "pro", price: number) => void;
@@ -142,7 +150,7 @@ export const useGameStore = create<GameStore>()(
         locale: "en",
         paused: false,
         activePanel: null,
-        fundingOfferId: null,
+        inboxThreadId: null,
         resetDialogOpen: false,
         newsDialogId: null,
         mapLayer: "dc",
@@ -154,7 +162,7 @@ export const useGameStore = create<GameStore>()(
             speed: 1,
             paused: false,
             activePanel: "hq",
-            fundingOfferId: null,
+            inboxThreadId: null,
             resetDialogOpen: false,
             newsDialogId: null,
             mapLayer: "dc",
@@ -167,7 +175,7 @@ export const useGameStore = create<GameStore>()(
             speed: 1,
             paused: false,
             activePanel: null,
-            fundingOfferId: null,
+            inboxThreadId: null,
             resetDialogOpen: false,
             newsDialogId: null,
             mapLayer: "dc",
@@ -183,16 +191,28 @@ export const useGameStore = create<GameStore>()(
             return next === game ? state : { game: next };
           }),
 
-        buyGpu: (tierId) => apply((game) => engine.buyGpu(game, tierId)),
-        installGpu: (inventoryIndex = 0) =>
-          apply((game) => engine.installGpu(game, inventoryIndex)),
-        uninstallGpu: (instanceId) =>
-          apply((game) => engine.uninstallGpu(game, instanceId)),
-        toggleGpu: (instanceId) =>
-          apply((game) => engine.toggleGpu(game, instanceId)),
-        upgradePower: () => apply((game) => engine.upgradePower(game)),
-        upgradeCooling: () => apply((game) => engine.upgradeCooling(game)),
-        setBreaker: (on) => apply((game) => engine.setBreaker(game, on)),
+        buyGpu: (tierId, dcId = "hq") =>
+          apply((game) => engine.buyGpu(game, tierId, dcId)),
+        installGpu: (inventoryIndex = 0, dcId = "hq") =>
+          apply((game) => engine.installGpu(game, inventoryIndex, dcId)),
+        uninstallGpu: (instanceId, dcId = "hq") =>
+          apply((game) => engine.uninstallGpu(game, instanceId, dcId)),
+        toggleGpu: (instanceId, dcId = "hq") =>
+          apply((game) => engine.toggleGpu(game, instanceId, dcId)),
+        upgradePower: (dcId = "hq") =>
+          apply((game) => engine.upgradePower(game, dcId)),
+        upgradeCooling: (dcId = "hq") =>
+          apply((game) => engine.upgradeCooling(game, dcId)),
+        setBreaker: (on, dcId = "hq") =>
+          apply((game) => engine.setBreaker(game, on, dcId)),
+        setDcMode: (dcId, mode) =>
+          apply((game) => engine.setDcMode(game, dcId, mode)),
+        unlockResearchNode: (nodeId) =>
+          apply((game) => engine.unlockResearchNode(game, nodeId)),
+        negotiateOffer: (offerId) =>
+          apply((game) => engine.negotiateOffer(game, offerId)),
+        respondOpportunity: (accept) =>
+          apply((game) => engine.respondOpportunity(game, accept)),
         acquireDataset: (datasetId) =>
           apply((game) => engine.acquireDataset(game, datasetId)),
         startTraining: (modelId, datasetId) =>
@@ -203,18 +223,8 @@ export const useGameStore = create<GameStore>()(
           apply((game) => engine.markModelRevealed(game, modelId)),
         releaseModel: (modelId) =>
           apply((game) => engine.releaseModel(game, modelId)),
-        acceptOffer: (offerId) => {
-          apply((game) => engine.acceptOffer(game, offerId));
-          set((state) => {
-            const offer = state.game?.fundingOffers.find(
-              (item) => item.id === offerId,
-            );
-            if (!offer || offer.status !== "accepted") return state;
-            return state.fundingOfferId === offerId
-              ? { fundingOfferId: null }
-              : state;
-          });
-        },
+        acceptOffer: (offerId) =>
+          apply((game) => engine.acceptOffer(game, offerId)),
         declineOffer: (offerId) =>
           apply((game) => engine.declineOffer(game, offerId)),
         dismissGoalSummary: () =>
@@ -236,8 +246,30 @@ export const useGameStore = create<GameStore>()(
             return { activePanel: panel };
           }),
         closePanel: () => set(() => ({ activePanel: null })),
-        openFundingOffer: (offerId) => set(() => ({ fundingOfferId: offerId })),
-        closeFundingOffer: () => set(() => ({ fundingOfferId: null })),
+        openFundingOffer: (offerId) =>
+          set((state) => {
+            const game = state.game;
+            if (!game) return state;
+            const thread =
+              engine.findOpenInboxThread(game, "funding", offerId) ??
+              [...game.inbox]
+                .reverse()
+                .find((item) => item.kind === "funding" && item.refId === offerId);
+            if (!thread) return state;
+            const next = engine.markThreadRead(game, thread.id);
+            return {
+              game: next,
+              inboxThreadId: thread.id,
+            };
+          }),
+        closeFundingOffer: () => set(() => ({ inboxThreadId: null })),
+        openThread: (threadId) =>
+          set((state) => {
+            if (!state.game) return state;
+            const next = engine.markThreadRead(state.game, threadId);
+            return { game: next, inboxThreadId: threadId };
+          }),
+        closeThread: () => set(() => ({ inboxThreadId: null })),
         setResetDialogOpen: (open) => set(() => ({ resetDialogOpen: open })),
 
         setTrainingShare: (share) =>

@@ -1,6 +1,8 @@
 "use client";
 
 import { HourglassMedium } from "@phosphor-icons/react";
+import { InboxThreadDialog } from "@/components/inbox/InboxThreadDialog";
+import { OpportunityDialog } from "@/components/inbox/OpportunityDialog";
 import { AcquisitionDialog } from "@/components/m4/AcquisitionDialog";
 import { CoupDialog } from "@/components/m4/CoupDialog";
 import { EndingDialog } from "@/components/m4/EndingDialog";
@@ -22,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
+  ActionDialogContent,
   BlockingDialogContent,
   DialogEyebrow,
   StatCell,
@@ -34,20 +37,20 @@ import {
 } from "@/components/ui/dialog";
 import { Mono } from "@/components/ui/mono";
 import { BALANCE } from "@/data/balance";
-import { FUNDING_ROUNDS } from "@/data/m4";
+import { FUNDING, FUNDING_ROUNDS } from "@/data/m4";
 import {
   getBlockingModal,
   getKpiValue,
   getLeaderboard,
   getOfferDaysLeft,
-  getPendingFundingOffer,
   getUnrevealedModel,
+  isActionableKind,
   type FundingOffer,
   type GameState,
   type KpiKind,
 } from "@/game";
 import { t, type MessageKey } from "@/i18n";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatGameDate, formatMoney, formatNumber } from "@/lib/format";
 import { useGameStore } from "@/store/useGameStore";
 
 /* -------------------------------------------------------------------------- */
@@ -63,15 +66,18 @@ function FundingDialog({
   game,
   offer,
   daysLeft,
+  onClose,
 }: {
   game: GameState;
   offer: FundingOffer;
   daysLeft: number;
+  onClose: () => void;
 }) {
   const acceptOffer = useGameStore((state) => state.acceptOffer);
   const declineOffer = useGameStore((state) => state.declineOffer);
-  const closeFundingOffer = useGameStore((state) => state.closeFundingOffer);
+  const negotiateOffer = useGameStore((state) => state.negotiateOffer);
   const pending = offer.status === "pending";
+  const canNegotiate = pending && !offer.negotiated;
   const amount = formatMoney(offer.amount);
   const def = FUNDING_ROUNDS.find((round) => round.id === offer.roundId);
   const youAfter = Math.max(0, game.equity * (1 - offer.equity) * 100);
@@ -81,10 +87,10 @@ function FundingDialog({
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next && !pending) closeFundingOffer();
+        if (!next) onClose();
       }}
     >
-      <BlockingDialogContent>
+      <ActionDialogContent>
         <div className="p-5">
           <DialogEyebrow>
             {t("funding.eyebrow")}
@@ -150,13 +156,35 @@ function FundingDialog({
             </p>
           )}
 
+          {pending && (
+            <div className="mt-3 rounded-md border border-border bg-background px-3 py-2.5">
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {offer.negotiated
+                  ? t("funding.negotiateDone")
+                  : t("funding.negotiateNote", {
+                      chance: Math.round(FUNDING.negotiateWalkAwayChance * 100),
+                    })}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canNegotiate}
+                onClick={() => negotiateOffer(offer.id)}
+                className="mt-2 w-full bg-background"
+              >
+                {t("funding.negotiate")}
+              </Button>
+            </div>
+          )}
+
           <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
               variant="outline"
               onClick={() => {
                 if (pending) declineOffer(offer.id);
-                else closeFundingOffer();
+                else onClose();
               }}
               className="bg-background"
             >
@@ -172,7 +200,7 @@ function FundingDialog({
             </Button>
           </div>
         </div>
-      </BlockingDialogContent>
+      </ActionDialogContent>
     </Dialog>
   );
 }
@@ -190,6 +218,7 @@ function GoalDialog({
   onKeepPlaying: () => void;
   onStartNew: () => void;
 }) {
+  const locale = useGameStore((state) => state.locale);
   return (
     <Dialog open onOpenChange={() => {}}>
       <BlockingDialogContent width="md">
@@ -205,7 +234,7 @@ function GoalDialog({
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
             <StatCell
               label={t("goal.days")}
-              value={formatNumber(game.goal.reachedDay ?? game.day, 0)}
+              value={formatGameDate(game.goal.reachedDay ?? game.day, locale)}
             />
             <StatCell
               label={t("goal.best")}
@@ -263,6 +292,7 @@ function GameOverDialog({
   game: GameState;
   onRestart: () => void;
 }) {
+  const locale = useGameStore((state) => state.locale);
   return (
     <Dialog open onOpenChange={() => {}}>
       <BlockingDialogContent>
@@ -286,7 +316,7 @@ function GameOverDialog({
           <div className="mt-5 grid grid-cols-3 gap-2">
             <StatCell
               label={t("gameover.days")}
-              value={formatNumber(game.day, 0)}
+              value={formatGameDate(game.day, locale)}
             />
             <StatCell
               label={t("gameover.best")}
@@ -356,7 +386,8 @@ export function ResetSaveDialog() {
 
 export function GameModals() {
   const game = useGameStore((state) => state.game);
-  const fundingOfferId = useGameStore((state) => state.fundingOfferId);
+  const inboxThreadId = useGameStore((state) => state.inboxThreadId);
+  const closeThread = useGameStore((state) => state.closeThread);
   const resolveDecision = useGameStore((state) => state.resolveDecision);
   const markModelRevealed = useGameStore((state) => state.markModelRevealed);
   const dismissGoalSummary = useGameStore((state) => state.dismissGoalSummary);
@@ -385,24 +416,8 @@ export function GameModals() {
     return <IncidentDialog key={game.pendingIncident.id} />;
   }
 
-  if (blocking === "poach" && game.pendingPoach) {
-    return <PoachDialog key={game.pendingPoach.id} />;
-  }
-
-  if (blocking === "prospect" && game.pendingProspect) {
-    return <EnterpriseDialog key={game.pendingProspect.id} />;
-  }
-
-  if (blocking === "worldEvent" && game.world.pendingEvent) {
-    return <WorldEventDialog key={game.world.pendingEvent.id} />;
-  }
-
   if (blocking === "coup" && game.pendingCoup) {
     return <CoupDialog key={game.pendingCoup.id} />;
-  }
-
-  if (blocking === "acquisition" && game.pendingAcquisition) {
-    return <AcquisitionDialog key={game.pendingAcquisition.id} />;
   }
 
   if (blocking === "reveal") {
@@ -442,35 +457,66 @@ export function GameModals() {
     );
   }
 
-  if (blocking === "funding") {
-    const offer = getPendingFundingOffer(game);
-    if (offer) {
-      return (
-        <FundingDialog
-          key={offer.id}
-          game={game}
-          offer={offer}
-          daysLeft={getOfferDaysLeft(game, offer)}
-        />
-      );
-    }
-  }
-
   if (blocking === "ending") {
     return <EndingDialog key={`${game.ending}-${game.day}`} />;
   }
 
-  if (fundingOfferId) {
-    const offer = game.fundingOffers.find(
-      (item) => item.id === fundingOfferId && item.status === "declined",
-    );
-    if (offer) {
+  // Actionable inbox dialogs never pause the game. They open from the thread
+  // the player selected, and fall back to the read-only thread view once the
+  // underlying pending item is resolved or expired.
+  if (inboxThreadId) {
+    const thread = game.inbox.find((item) => item.id === inboxThreadId);
+    if (thread && thread.status === "open" && isActionableKind(thread.kind)) {
+      if (thread.kind === "funding") {
+        const offer = game.fundingOffers.find(
+          (item) => item.id === thread.refId && item.status !== "expired" && item.status !== "accepted",
+        );
+        if (offer) {
+          return (
+            <FundingDialog
+              key={offer.id}
+              game={game}
+              offer={offer}
+              daysLeft={getOfferDaysLeft(game, offer)}
+              onClose={closeThread}
+            />
+          );
+        }
+      }
+      if (thread.kind === "prospect" && game.pendingProspect?.id === thread.refId) {
+        return (
+          <EnterpriseDialog key={thread.refId} onClose={closeThread} />
+        );
+      }
+      if (thread.kind === "poach" && game.pendingPoach?.id === thread.refId) {
+        return <PoachDialog key={thread.refId} onClose={closeThread} />;
+      }
+      if (
+        thread.kind === "worldEvent" &&
+        game.world.pendingEvent?.id === thread.refId
+      ) {
+        return <WorldEventDialog key={thread.refId} onClose={closeThread} />;
+      }
+      if (
+        thread.kind === "acquisition" &&
+        game.pendingAcquisition?.id === thread.refId
+      ) {
+        return <AcquisitionDialog key={thread.refId} onClose={closeThread} />;
+      }
+      if (
+        thread.kind === "opportunity" &&
+        game.opportunity.active !== null &&
+        thread.refId === game.opportunity.active
+      ) {
+        return <OpportunityDialog key={thread.refId} onClose={closeThread} />;
+      }
+    }
+    if (thread) {
       return (
-        <FundingDialog
-          key={offer.id}
-          game={game}
-          offer={offer}
-          daysLeft={getOfferDaysLeft(game, offer)}
+        <InboxThreadDialog
+          key={thread.id}
+          threadId={thread.id}
+          onClose={closeThread}
         />
       );
     }

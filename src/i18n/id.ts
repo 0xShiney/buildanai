@@ -30,7 +30,7 @@ export const id: Record<MessageKey, string> = {
   "notice.power.breakerReset": "Breaker nyala lagi. Compute jalan.",
   "notice.power.switchedOff": "Breaker dimatiin. Compute berhenti.",
   "notice.power.upgraded":
-    "Kapasitas daya sekarang 4.0 kW. Nyalain breaker kalau sempat trip.",
+    "Kapasitas daya naik. Nyalain breaker kalau sempat trip.",
   "notice.cooling.cracInstalled": "CRAC terpasang. Rack lebih dingin.",
   "notice.heat.shutdown":
     "Rack mati: suhu nembus 95°C. Kurangin load atau ganti cooling.",
@@ -39,7 +39,7 @@ export const id: Record<MessageKey, string> = {
   "notice.hype.teaser": "Teaser keluar. Hype +{hype}.",
   "notice.hype.demoDay": "Demo day penuh. Hype +{hype}.",
   "notice.hype.announced":
-    "Tanggal dijanjiin. Hype +{hype}. Rilis sebelum hari {day}.",
+    "Tanggal dijanjiin. Hype +{hype}. Rilis tepat waktu biar nggak hilang.",
   "notice.hype.onTime": "Lo rilis tepat waktu. Hype +{hype}.",
   "notice.hype.disappointment": "Kebanyakan janji. User sadar.",
   "notice.hype.priceDrop": "Potongan harga diumumin. Hype +{hype}.",
@@ -162,6 +162,12 @@ export const id: Record<MessageKey, string> = {
   "notice.ppa.complete":
     "Nuklir PPA aktif. Tarif listrik × 0.3 di semua data center.",
   "notice.stage.up": "Lab lo naik stage.",
+  "notice.funding.negotiated": "Offer naik: {amount}.",
+  "notice.funding.walkedAway": "Investornya cabut. Offer-nya hilang.",
+  "notice.opportunity.accepted": "Kesempatan diterima.",
+  "notice.opportunity.declined": "Kesempatan ditolak.",
+  "notice.opportunity.expired": "Kesempatan kadaluarsa.",
+  "notice.research.unlocked": "Riset baru terbuka.",
 
   "meta.title": "Build An AI",
   "meta.description":
@@ -258,7 +264,7 @@ export const id: Record<MessageKey, string> = {
   "hud.net": "Net / hari",
   "hud.compute": "Compute",
   "hud.users": "User",
-  "hud.day": "Hari",
+  "hud.day": "Tanggal",
   "hud.inference": "Inference",
   "hud.noLiveModel": "Nggak ada model live",
   "hud.utilization": "{demand} / {capacity}",
@@ -328,7 +334,6 @@ export const id: Record<MessageKey, string> = {
   "hq.rack.installAria": "Pasang {gpu}",
   "hq.rack.computeSummary": "{value} compute efektif",
   "hq.rack.computeRaw": "mentah {value}",
-  "hq.rack.rackFull": "Keempat slot penuh.",
 
   "gpu.t1.name": "T1 ex-gaming",
   "gpu.t1.short": "T1",
@@ -371,17 +376,20 @@ export const id: Record<MessageKey, string> = {
   "hq.cooling.buyAria": "Tambah cooling CRAC seharga {price}",
 
   "hq.powerUpgrade.title": "Upgrade daya",
-  "hq.powerUpgrade.meta": "Kapasitas 2.0 kW → 4.0 kW",
   "hq.powerUpgrade.button": "Upgrade daya",
-  "hq.powerUpgrade.done": "4.0 kW terpasang",
-  "hq.powerUpgrade.buyAria": "Upgrade kapasitas daya ke 4.0 kW seharga {price}",
 
   "hq.shop.title": "Toko GPU",
-  "hq.shop.desc": "Tiap kartu makan satu dari empat slot rack.",
+  "hq.shop.desc": "Tiap kartu makan satu slot rack.",
+  "hq.rack.fullSlots": "Semua {slots} slot penuh.",
+  "hq.rack.slotsCount":
+    "{installed} / {slots} slot terpakai · {inventory} di inventory",
+  "hq.powerUpgrade.metaMax": "Sampai kapasitas {max} kW",
+  "hq.powerUpgrade.doneMax": "{max} kW terpasang",
+  "hq.powerUpgrade.buyAriaMax":
+    "Upgrade kapasitas listrik ke {max} kW seharga {price}",
   "hq.shop.buy": "Beli",
   "hq.shop.buyAria": "Beli {gpu} seharga {price}",
   "hq.shop.specs": "{compute} compute · {kw} kW",
-  "hq.shop.ownedCount": "{installed}/{slots} slot terpakai · {inventory} di inventory",
 
   "hq.reset": "Reset save",
 
@@ -693,7 +701,7 @@ export const id: Record<MessageKey, string> = {
     "Promo turun harga siap: turunin harga Plus atau Pro buat +5 hype.",
   "hype.priceDropCooldown": "Promo turun harga dalam {days} hari.",
   "hype.announcement": "Pengumuman",
-  "hype.announcementValue": "{model} · jatuh tempo hari {day}",
+  "hype.announcementValue": "{model} · jatuh tempo {date}",
   "hype.announcementDays": "Sisa {days}h",
   "hype.announcementOverdue": "Telat",
   "hype.cancelAnnounce": "Batalin pengumuman",
@@ -728,7 +736,7 @@ export const id: Record<MessageKey, string> = {
     "Janjiin tanggal: Hype +15 sekarang, +25 kalau rilis tepat waktu. Meleset dan user sadar.",
   "training.announce.button": "Umumin dalam {days}h",
   "training.announce.active":
-    "Ngumumin {model} · jatuh tempo hari {day} (sisa {days})",
+    "Ngumumin {model} · jatuh tempo {date} (sisa {days})",
   "training.announce.cancel": "Batalin",
 
   "models.mini.name": "{model} Mini",
@@ -949,7 +957,6 @@ export const id: Record<MessageKey, string> = {
 
   "news.title": "Berita",
   "news.empty": "Masih tenang. Rival lagi ngawasi.",
-  "news.day": "Hari {day}",
   "news.openAria": "Buka berita: {text}",
   "news.hook": "Buka counter-play",
   "news.release": "{lab} rilis model. Score {score}.",
@@ -1210,7 +1217,7 @@ export const id: Record<MessageKey, string> = {
     "{cost} · pembangunan {days} hari · tarif listrik × {factor} di semua data center, selamanya. Ini juga buka chip T5.",
   "ppa.start": "Mulai PPA {cost}",
   "ppa.needCash": "Butuh cash {cost}.",
-  "ppa.building": "Dibangun. Siap di hari {day}.",
+  "ppa.building": "Dibangun. Siap {date}.",
   "ppa.active": "Aktif. Listrik murah selamanya.",
   "ppa.bill": "Tagihan listrik {current}/hari → {after}/hari dengan PPA.",
   "ppa.t5Locked": "Butuh PPA aktif",
@@ -1240,8 +1247,239 @@ export const id: Record<MessageKey, string> = {
   "news.coup": "Board bergerak melawan founder.",
   "news.world.eyebrow": "Dunia",
 
-  "lang.label": "Bahasa",
   "lang.en": "English",
   "lang.id": "Bahasa Indonesia",
   "lang.aria": "Ganti bahasa",
+
+  "nav.inbox": "Inbox",
+  "nav.research": "Riset",
+  "panel.inbox.title": "Inbox",
+  "panel.inbox.desc":
+    "Pitch, kontrak, press, dan digest bulanan. Pesan nunggu di sini; game nggak pernah pause karenanya.",
+  "panel.research.title": "Riset",
+  "panel.research.desc":
+    "Belanja Research Point buat parameter lebih gede, tech model, dan upgrade data center.",
+
+  "hud.date": "{date}",
+  "hud.inboxAria": "Buka inbox. {count} belum dibaca.",
+
+  "tutorial.inboxMail": "Pesan masuk ke inbox. Buka satu.",
+  "tutorial.worldInbox": "Ada world event. Baca di inbox.",
+  "tutorial.research": "Lab lo dapat Research Point. Belanjain di sini.",
+  "tutorial.firstRp": "Lo dapat Research Point. Belanjain buat riset.",
+  "tutorial.dcMode": "Atur tiap data center ke Auto, Training, atau Inference.",
+
+  "mode.label": "Mode",
+  "mode.auto": "Auto",
+  "mode.training": "Training",
+  "mode.inference": "Inference",
+  "mode.autoHint": "Bagi compute antara training dan inference.",
+  "mode.trainingHint": "Semua compute buat training.",
+  "mode.inferenceHint": "Semua compute buat inference.",
+  "mode.aria": "Mode data center",
+
+  "email.label": "Email",
+  "company.email": "{email}",
+
+  "inbox.eyebrow": "Inbox",
+  "inbox.title": "Inbox",
+  "inbox.empty":
+    "Belum ada pesan. Pitch, kontrak, press, dan digest bulanan bakal masuk ke sini.",
+  "inbox.back": "Semua pesan",
+  "inbox.from": "Dari",
+  "inbox.to": "Ke",
+  "inbox.daysLeft": "sisa {days}h",
+  "inbox.expiresToday": "Kadaluarsa hari ini",
+  "inbox.expired": "Kadaluarsa",
+  "inbox.resolved": "Selesai",
+  "inbox.new": "Baru",
+  "inbox.unreadAria": "{count} belum dibaca",
+  "inbox.moreWaiting": "{count} lagi nunggu",
+  "inbox.openAria": "Buka pesan: {subject}",
+  "inbox.sender.digest": "Lab Digest",
+  "inbox.signature.digest": "— Tim Lab Digest",
+  "inbox.sender.fan": "Seorang user",
+  "inbox.signature.fan": "— Dikirim dari app",
+  "inbox.sender.prospect": "Tim procurement",
+  "inbox.signature.prospect": "— Procurement, {client}",
+  "inbox.sender.recruiter": "Pencari talenta",
+  "inbox.signature.recruiter": "— Tim hiring, {lab}",
+  "inbox.sender.world": "The Wire",
+  "inbox.signature.world": "— Meja redaksi The Wire",
+  "inbox.sender.acquirer": "Corporate development",
+  "inbox.signature.acquirer": "— Corporate development",
+  "inbox.signature.investor": "— {nameKey}, {firmKey}",
+  "inbox.signature.opportunity": "— Tim partnerships",
+  "inbox.investor.preseed.name": "Maya Chen",
+  "inbox.investor.preseed.firm": "Halcyon Angels",
+  "inbox.investor.seed.name": "Ravi Patel",
+  "inbox.investor.seed.firm": "Northstar Seed",
+  "inbox.investor.a.name": "Sofia Alvarez",
+  "inbox.investor.a.firm": "Meridian Ventures",
+  "inbox.investor.b.name": "Daniel Okafor",
+  "inbox.investor.b.firm": "Summit Growth",
+  "inbox.kpi.users": "capai {target} user",
+  "inbox.kpi.revenue": "capai revenue {target}/hari",
+  "inbox.kpi.score": "capai benchmark score {target}",
+  "inbox.funding.subject":
+    "{roundKey} dari {firmKey}: {amount} buat {equity}%",
+  "inbox.funding.body":
+    "Halo,\n\nGue {nameKey} dari {firmKey}. Kami mau ikut round {roundKey} lo: {amount} buat {equity}% equity.\n\nBoard kami minta satu janji: {kpiKey} dalam {days} hari.\n\nTerima, nego sekali, atau tahan dulu. Lo punya {offerDays} hari.\n\n— {nameKey}",
+  "inbox.funding.parked":
+    "Ditahan dulu. Lo punya {offerDays} hari sebelum offer ini kadaluarsa.",
+  "inbox.funding.expired": "Offer-nya kadaluarsa. Kami cabut.",
+  "inbox.funding.walked": "Kami cabut. Syarat barunya kejauhan buat kami.",
+  "inbox.funding.negotiated":
+    "Deal. Syarat baru: {amount} buat {equity}% equity. Janjinya tetap.",
+  "inbox.funding.kpiHitFollowup":
+    "Janji ditepati. Board trust +{trust}. Cash round berikutnya ×{cashMult}.",
+  "inbox.funding.kpiMissFollowup":
+    "Janji meleset. Board trust −{trust}. Round berikutnya down round: cash ×{cashMult}, equity ask ×{equityMult}.",
+  "inbox.funding.kpiReminder":
+    "Sisa {daysLeft} hari buat janji lo: {kpiKey}.",
+  "inbox.board.warning":
+    "Board trust {trust}, di bawah batas aman {threshold}. Meleset sekali lagi dan board bakal ambil alih.",
+  "inbox.prospect.subject": "{client} mau kontrak enterprise",
+  "inbox.prospect.body":
+    "Kami mau kontrak enterprise {value} selama {days} hari, dibayar harian. Private deployment {privateValue}. Balas sebelum deadline di atas atau budget-nya pindah.",
+  "inbox.poach.subject": "{lab} mau rekrut {roleKey} lo",
+  "inbox.poach.body":
+    "{lab} nawarin gaji lebih gede ke {roleKey} lo. Samain biar dia bertahan, atau lepas.",
+  "inbox.world.chipShortage.subject": "Kelangkaan chip: harga GPU naik {pct}%",
+  "inbox.world.chipShortage.body":
+    "Harga GPU naik {pct}% selama {days} hari. Kalau butuh kartu T2, stock up seharga {price} atau tunggu. Balas buat pilih.",
+  "inbox.world.exportControls.subject": "Kontrol ekspor kena {regionKey}",
+  "inbox.world.exportControls.body":
+    "Kontrol ekspor baru blokir chip T4 dan T5 di {regionKey} selama {days} hari. Balas buat konfirmasi.",
+  "inbox.world.heatWave.subject": "Gelombang panas: +{bonus}°C selama {days} hari",
+  "inbox.world.heatWave.body":
+    "Suhu ambient naik {bonus}°C selama {days} hari. Throttle satu GPU atau biarin. Balas buat pilih.",
+  "inbox.world.dataLawsuit.subject": "Gugatan data: denda sampai {fine}",
+  "inbox.world.dataLawsuit.body":
+    "Ada gugatan bilang data web-crawl lo dipakai tanpa izin. Damai makan {fine} dan trust −{trust}. Atau lawan di pengadilan. Balas buat pilih.",
+  "inbox.world.gridOutage.subject": "Grid outage di {regionKey}",
+  "inbox.world.gridOutage.body":
+    "{regionKey} offline selama {days} hari. Pilih apa yang dikorbankan: growth Free atau customer API. Balas buat pilih.",
+  "inbox.acquisition.subject": "Tawaran akuisisi: {amount}",
+  "inbox.acquisition.body":
+    "Pembeli strategis nawar {amount} cash buat lab lo. Terima buat cash out dan lanjut main sebagai sandbox, atau tolak. Lo punya {days} hari.",
+  "inbox.acquisition.bodyForced":
+    "Board maksa tawaran akuisisi ini: {amount}. Terima buat cash out dan lanjut main sebagai sandbox, atau tolak dan terus lawan. Lo punya {days} hari.",
+  "funding.negotiate": "Nego",
+  "funding.negotiateNote":
+    "Cash +10% dan equity ask +2%. {chance}% peluang investornya cabut.",
+  "funding.negotiateDone": "Udah nego.",
+  "opportunity.eyebrow": "Kesempatan",
+  "opportunity.title.university": "Kerja sama riset dengan State University",
+  "opportunity.title.interview": "Wawancara dengan Daily Tech Journalist",
+  "opportunity.title.conference": "Slot demo di AI Summit",
+  "opportunity.desc.university":
+    "Bayar {cost} buat sponsor lab bareng. Gantinya lo dapat +{rp} RP per hari selama {days} hari.",
+  "opportunity.desc.interview":
+    "Gratis. Hype +{hype}. {chance}% peluang reporter salah kutip: trust −{trust}.",
+  "opportunity.desc.conference":
+    "Bayar {cost}. Hype +{hype}. Dihitung sebagai demo day, jadi demo day berikutnya nunggu 14 hari.",
+  "opportunity.accept": "Terima",
+  "opportunity.decline": "Tolak",
+  "opportunity.needCash": "Butuh cash {cost}.",
+  "onboarding.city.email": "Email lo: {email}",
+  "inbox.opportunity.university.from": "State University",
+  "inbox.opportunity.university.subject": "Kerja sama riset buat lab lo",
+  "inbox.opportunity.university.body":
+    "Lab kami bisa partner sama lab lo. Kontrak riset berbayar ngasih Research Point rutin tiap hari selama dua bulan. Balas dalam 10 hari buat terima atau tolak.",
+  "inbox.opportunity.interview.from": "Daily Tech Journalist",
+  "inbox.opportunity.interview.subject":
+    "Permintaan wawancara: pamerin model lo ke dunia",
+  "inbox.opportunity.interview.body":
+    "Seorang reporter mau wawancara soal model terbaru lo. Bawa hype, tapi salah kutip bisa nyakitin trust. Balas dalam 10 hari buat terima atau tolak.",
+  "inbox.opportunity.conference.from": "AI Summit",
+  "inbox.opportunity.conference.subject": "Slot bicara di AI Summit",
+  "inbox.opportunity.conference.body":
+    "AI Summit nawarin slot demo. Ada biaya dan nambah hype. Balas dalam 10 hari buat terima atau tolak.",
+  "inbox.fan.angry.subject": "Ini belum cukup bagus",
+  "inbox.fan.angry.body":
+    "Jujur, ini belum cukup bagus. Ada {users} orang di sini dan kami berharap lebih.",
+  "inbox.fan.thanks.subject": "Makasih buat modelnya",
+  "inbox.fan.thanks.body":
+    "Cuma mau bilang makasih. {users} orang ngandelin lo tiap hari. Lanjutkan.",
+  "inbox.fan.excited.subject": "Ini keren banget",
+  "inbox.fan.excited.body":
+    "Gue nggak bisa berhenti mainin model terbaru lo. Semua {users} orang kecanduan. Apa berikutnya?",
+  "inbox.fan.neutral.subject": "Masukan buat model lo",
+  "inbox.fan.neutral.body":
+    "Gue pakai produk lo tiap hari bareng {users} orang lain. Jalan sih, tapi ada catatan.",
+  "inbox.digest.subject": "Digest bulanan lo",
+  "inbox.digest.body":
+    "Digest bulanan:\n\nUser: {users}\nRevenue: {revenue} per hari\nCash: {cash}\nInsiden sejauh ini: {incidents}\nBenchmark terbaik: {score}\nRival teratas: {rival} ({rivalScore})",
+
+  "research.rp": "Research Points",
+  "research.rpValue": "{rp} RP",
+  "research.rpPerDay": "+{rp}/hari",
+  "research.branch.parameters": "Parameter",
+  "research.branch.model": "Tech model",
+  "research.branch.infrastructure": "Infrastruktur",
+  "research.node.p0.name": "100k parameter",
+  "research.node.p0.desc": "Arsitektur awal. 100k parameter.",
+  "research.node.p1.name": "350k parameter",
+  "research.node.p1.desc": "Naik ke 350k parameter.",
+  "research.node.p2.name": "1M parameter",
+  "research.node.p2.desc": "Naik ke 1M parameter.",
+  "research.node.p3.name": "10M parameter",
+  "research.node.p3.desc": "10M parameter. Buka tier model Small.",
+  "research.node.p4.name": "100M parameter",
+  "research.node.p4.desc": "100M parameter.",
+  "research.node.p5.name": "1B parameter",
+  "research.node.p5.desc": "1B parameter. Buka tier model Medium.",
+  "research.node.p6.name": "10B parameter",
+  "research.node.p6.desc": "10B parameter. Buka tier model Large.",
+  "research.node.p7.name": "100B parameter",
+  "research.node.p7.desc": "100B parameter.",
+  "research.node.p8.name": "1T parameter",
+  "research.node.p8.desc": "1T parameter. Buka tier model Frontier.",
+  "research.node.tokenization.name": "Tokenization",
+  "research.node.tokenization.desc": "Tokenizer lebih bagus: benchmark score +3.",
+  "research.node.fastAttention.name": "Fast attention",
+  "research.node.fastAttention.desc": "Kecepatan training +10%.",
+  "research.node.context32k.name": "Konteks 32k",
+  "research.node.context32k.desc": "Customer API +20%.",
+  "research.node.context128k.name": "Konteks 128k",
+  "research.node.context128k.desc": "Nilai kontrak enterprise +15%.",
+  "research.node.fp8.name": "Inference FP8",
+  "research.node.fp8.desc": "Bobot inference serving −20%.",
+  "research.node.syntheticFilter.name": "Filter data sintetis",
+  "research.node.syntheticFilter.desc": "Kualitas dataset sintetis +15.",
+  "research.node.rlvr.name": "Reasoning RLVR",
+  "research.node.rlvr.desc": "Benchmark score reasoning +5.",
+  "research.node.distillationEfficiency.name": "Efisiensi distilasi",
+  "research.node.distillationEfficiency.desc":
+    "Model mini hasil distilasi butuh kerja 40% lebih sedikit.",
+  "research.node.moe.name": "Mixture of Experts",
+  "research.node.moe.desc": "Syarat buat Frontier architecture.",
+  "research.node.frontierArchitecture.name": "Frontier architecture",
+  "research.node.frontierArchitecture.desc": "Syarat buat 1T parameter.",
+  "research.node.liquidCooling.name": "Liquid cooling",
+  "research.node.liquidCooling.desc": "k cooling CRAC turun dari 18 ke 12.",
+  "research.node.immersion.name": "Immersion cooling",
+  "research.node.immersion.desc":
+    "k cooling CRAC turun ke 8. PUE tagihan listrik × 1.1.",
+  "research.node.interconnect.name": "Interconnect",
+  "research.node.interconnect.desc":
+    "Hapus penalti jaringan −20% di atas 4 GPU aktif.",
+  "research.node.powerCapping.name": "Power capping",
+  "research.node.powerCapping.desc": "Tiap GPU narik listrik 15% lebih sedikit.",
+  "research.node.customSilicon.name": "Custom silicon",
+  "research.node.customSilicon.desc":
+    "Buka GPU T5. Butuh nuklir PPA aktif.",
+  "research.unlock": "Unlock",
+  "research.unlocked": "Terbuka",
+  "research.locked": "Terkunci",
+  "research.available": "Tersedia",
+  "research.unaffordable": "RP belum cukup",
+  "research.cost": "{cost} RP",
+  "research.needRp": "Butuh {cost} RP",
+  "research.needNode": "Butuh {node}",
+  "research.needPpa": "Butuh nuklir PPA aktif",
+  "research.treeAria": "Pohon riset",
+  "research.rpAria": "Research Points yang tersedia",
+  "research.unlockAria": "Unlock {node} seharga {cost} RP",
 };

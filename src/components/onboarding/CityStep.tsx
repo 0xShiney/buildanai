@@ -7,6 +7,7 @@ import { Mono } from "@/components/ui/mono";
 import { getCitiesByContinent, getCity } from "@/data/cities";
 import { CONTINENT_VIEWS, type ContinentId } from "@/data/continents";
 import { t } from "@/i18n";
+import { getCompanyDomain } from "@/lib/domain";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { OnboardingDraft } from "./draft";
@@ -36,6 +37,11 @@ export function CityStep({
       </h1>
       <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
         {t("onboarding.city.desc")}
+      </p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t("onboarding.city.email", {
+          email: `contact@${getCompanyDomain(draft.name)}`,
+        })}
       </p>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">

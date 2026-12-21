@@ -4,7 +4,6 @@ import {
   acceptOffer,
   acquireDataset,
   buyGpu,
-  declineAcquisition,
   declineOffer,
   disableTutorial,
   dismissEnding,
@@ -23,10 +22,7 @@ import {
   releaseModel,
   resolveCoup,
   resolveDecision,
-  resolvePoach,
-  resolveProspect,
   respondIncident,
-  respondWorldEvent,
   setBreaker,
   skipTutorialStep,
   startTraining,
@@ -41,6 +37,7 @@ import {
   fork,
   makeGame,
   makeModelRecord,
+  pumpInbox,
   withBasicTutorialDone,
 } from "./testUtils";
 
@@ -72,34 +69,32 @@ function acceptSeedOffer(state: GameState): GameState {
 function clearBlocking(state: GameState): GameState {
   let s = state;
   for (let guard = 0; guard < 60; guard += 1) {
-    const modal = getBlockingModal(s);
-    if (!modal || modal === "reveal") return s;
-    if (modal === "funding") {
-      s = declineOffer(s, getPendingFundingOffer(s)!.id);
-    } else if (modal === "goal") {
-      s = dismissGoalSummary(s);
-    } else if (modal === "worldEvent") {
-      const event = s.world.pendingEvent!;
-      s = respondWorldEvent(
-        s,
+    // M5: actionable inbox items never block. Decline offers here, as before.
+    s = pumpInbox(s, {
+      funding: "decline",
+      prospect: "decline",
+      poach: "release",
+      worldEvent: (_state, event) =>
         event.type === "dataLawsuit"
           ? "fight"
           : event.type === "gridOutage"
             ? "sacrificeFree"
             : "rideOut",
-      );
-    } else if (modal === "prospect") {
-      s = resolveProspect(s, "decline", false);
+      acquisition: "decline",
+      opportunity: "decline",
+      research: null,
+      skipNewTips: true,
+    });
+    const modal = getBlockingModal(s);
+    if (!modal || modal === "reveal") return s;
+    if (modal === "goal") {
+      s = dismissGoalSummary(s);
     } else if (modal === "coup") {
       s = resolveCoup(s, "stepAside");
-    } else if (modal === "acquisition") {
-      s = declineAcquisition(s);
     } else if (modal === "ending") {
       s = dismissEnding(s);
     } else if (modal === "incident") {
       s = respondIncident(s, "deny");
-    } else if (modal === "poach") {
-      s = resolvePoach(s, false);
     } else if (modal === "decision") {
       const kind = s.activeRun!.pendingDecision!.kind;
       s = resolveDecision(s, kind === "lossSpike" ? "rollback" : "clean");
@@ -292,7 +287,11 @@ describe("funding offers", () => {
     });
     expect(preOffer!.kpi.kind).toBe("users");
     expect(preOffer!.kpi.target).toBeGreaterThanOrEqual(1_000);
-    expect(getBlockingModal(d1)).toBe("funding");
+    // M5: funding offers are inbox items and do not pause the game.
+    expect(getBlockingModal(d1)).toBeNull();
+    expect(
+      d1.inbox.some((thread) => thread.kind === "funding" && thread.status === "open"),
+    ).toBe(true);
 
     const equityBefore = d1.equity;
     const accepted = acceptOffer(d1, preOffer!.id);
@@ -409,7 +408,10 @@ describe("goal and fail states", () => {
 
     const dismissed = dismissGoalSummary(reached);
     expect(dismissed.goal.summarySeen).toBe(true);
-    expect(getBlockingModal(dismissed)).toBe("funding");
+    expect(getBlockingModal(dismissed)).toBeNull();
+    expect(
+      dismissed.inbox.some((thread) => thread.kind === "funding" && thread.status === "open"),
+    ).toBe(true);
 
     const accepted = acceptOffer(dismissed, seedOffer.id);
     expect(accepted.cash).toBeCloseTo(dismissed.cash + 250_000, 2);
@@ -458,7 +460,8 @@ describe("goal and fail states", () => {
     }
     t = clearBlocking(tick(t));
     expect(t.gameOver).toBe(true);
-    expect(t.notices.at(-1)?.key).toBe("loan.gameOver");
+    // M5: declining inbox offers also adds notices after the loan notice.
+    expect(t.notices.some((notice) => notice.key === "loan.gameOver")).toBe(true);
     expect(tick(t)).toBe(t);
   });
 
@@ -490,15 +493,15 @@ describe("contextual tutorial", () => {
     s = skipTutorialStep(s);
     expect(s.tutorial.completed).toContain("install");
     expect(s.tutorial.active).toBeNull();
-    expect(getUnlockedPanels(s)).toEqual(["hq", "staff"]);
+    expect(getUnlockedPanels(s)).toEqual(["hq", "inbox", "staff"]);
 
     s = installGpu(s);
     expect(s.tutorial.active).toBe("data");
-    expect(getUnlockedPanels(s)).toEqual(["hq", "data", "staff"]);
+    expect(getUnlockedPanels(s)).toEqual(["hq", "inbox", "data", "staff"]);
 
     s = acquireDataset(s, "web");
     expect(s.tutorial.active).toBe("train");
-    expect(getUnlockedPanels(s)).toEqual(["hq", "data", "training", "staff"]);
+    expect(getUnlockedPanels(s)).toEqual(["hq", "inbox", "data", "training", "staff"]);
 
     s = startTraining(s, "nano", "web");
     expect(s.tutorial.active).toBeNull();

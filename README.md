@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Build An AI
 
-## Getting Started
+A tycoon sim about running an AI lab. Start with one GPU rack in a garage, collect data, train models, release them, win users, pay the power bill, and try to reach a frontier lab and an IPO before the big labs (or your own board) eat you. Your GPUs are one pool shared between training and serving, money buys compute, and research points buy the knowledge to climb from 100k parameters to frontier architecture. Events arrive as email in your company inbox — funding offers, enterprise prospects, world events, opportunities — and never freeze the clock unless they truly must.
 
-First, run the development server:
+![HUD, inbox, and world map](docs/screens/m5-desktop.png)
+
+Inbox threads carry their actions, like this one-round investor negotiation:
+
+![Inbox thread](docs/screens/m5-inbox.png)
+
+It also plays at 375px:
+
+![Mobile inbox](docs/screens/m5-mobile.png)
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev      # http://localhost:3000
+npm test         # engine unit and playthrough tests
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Other scripts: `npm run build`, `npm start`, `npm run lint`, `npm run typecheck`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Tech stack
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Next.js (App Router) + React + TypeScript strict
+- Tailwind CSS + shadcn/ui, IBM Plex Sans / Mono, Phosphor icons
+- Zustand with versioned `persist` saves and migrations (v1 → v5)
+- d3-geo + topojson on an SVG world map with a density heatmap
+- Pure TypeScript engine (`tick(state) → state`, seeded RNG, date-keyed event queue); no backend
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Design source of truth: [GDD.md](GDD.md).

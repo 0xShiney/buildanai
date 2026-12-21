@@ -10,6 +10,7 @@ import {
   getPriceWarConversionFactor,
   getPriceWarPriceFactor,
 } from "./market";
+import { getApiCustomerMult, getInferenceWeightFactor } from "./research";
 import { EPSILON } from "./rng";
 import { getFreeServingModel, getLiveModel } from "./serving";
 import type { GameState, PlanId } from "./types";
@@ -167,7 +168,9 @@ export function getPlanTargets(
   let api = 0;
   if (isApiUnlocked(state, flagshipScore)) {
     const { baseCustomers, perHype, perScore } = PLAN_ECONOMY.api;
-    const raw = baseCustomers + state.hype * perHype + flagshipScore * perScore;
+    const raw =
+      (baseCustomers + state.hype * perHype + flagshipScore * perScore) *
+      getApiCustomerMult(state);
     const conversion = getPriceWarConversionFactor(state, "api");
     api = Math.min(raw * conversion, Math.max(baseCustomers, free));
   }
@@ -184,8 +187,9 @@ export function getPlanTargets(
 export function getPlanEconomy(state: GameState): PlanEconomy {
   const flagship = getLiveModel(state);
   const freeServing = getFreeServingModel(state);
-  const flagshipWeight = flagship?.inferenceWeight ?? 0;
-  const freeServingWeight = freeServing?.inferenceWeight ?? 0;
+  const weightFactor = getInferenceWeightFactor(state);
+  const flagshipWeight = (flagship?.inferenceWeight ?? 0) * weightFactor;
+  const freeServingWeight = (freeServing?.inferenceWeight ?? 0) * weightFactor;
   const flagshipScore = flagship?.score ?? 0;
   const divisor = BALANCE.demand.usersDivisor;
   const growthFactor = getFreeGrowthFactor(state);

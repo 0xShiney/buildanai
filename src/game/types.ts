@@ -1,4 +1,6 @@
 import type { ContinentId } from "../data/continents";
+import type { ResearchNodeId } from "../data/research";
+import type { OpportunityKind } from "../data/m5";
 
 export type ShapeId = "square" | "circle" | "hexagon";
 
@@ -6,9 +8,12 @@ export type CoolingId = "fan" | "crac";
 
 export type GpuTierId = "t1" | "t2" | "t3" | "t4" | "t5";
 
-export type DatasetId = "web" | "curated" | "licensed";
+export type DatasetId = "web" | "curated" | "licensed" | "synthetic";
 
-export type ModelId = "nano" | "small" | "medium";
+export type ModelId = "nano" | "small" | "medium" | "large" | "frontier";
+
+/** Per data center compute mode. Auto follows the global allocation slider. */
+export type DcMode = "auto" | "training" | "inference";
 
 export type FundingRoundId = "preseed" | "seed" | "a" | "b";
 
@@ -28,7 +33,9 @@ export type PanelId =
   | "pricing"
   | "leaderboard"
   | "staff"
-  | "funding";
+  | "funding"
+  | "inbox"
+  | "research";
 
 export type PlanId = "free" | "plus" | "pro" | "api" | "business";
 
@@ -63,7 +70,12 @@ export type TutorialStepId =
   | "business"
   | "enterprise"
   | "funding"
-  | "kpiMiss";
+  | "kpiMiss"
+  | "inboxMail"
+  | "worldInbox"
+  | "research"
+  | "firstRp"
+  | "dcMode";
 
 export type CategoryId = "chat" | "code" | "reasoning";
 
@@ -177,7 +189,13 @@ export type NoticeKey =
   | "acquisition.refused"
   | "ppa.started"
   | "ppa.complete"
-  | "stage.up";
+  | "stage.up"
+  | "funding.negotiated"
+  | "funding.walkedAway"
+  | "opportunity.accepted"
+  | "opportunity.declined"
+  | "opportunity.expired"
+  | "research.unlocked";
 
 export interface LogoConfig {
   shape: ShapeId;
@@ -200,6 +218,8 @@ export interface RackState {
   breakerOn: boolean;
   breakerTripped: boolean;
   rackShutdown: boolean;
+  /** Auto follows the global slider; training/inference pin this rack. */
+  mode: DcMode;
 }
 
 export interface PendingDecision {
@@ -279,8 +299,14 @@ export interface FundingOffer {
   status: FundingOfferStatus;
   createdDay: number;
   expiresAt?: number;
+  /** Day the offer expired or the investor walked; gates the next offer. */
+  expiredDay?: number;
   /** True when the player pitched early at worse terms. */
   pitched?: boolean;
+  /** True after the one negotiation round was used. */
+  negotiated?: boolean;
+  /** True once the KPI reminder email was sent for this offer. */
+  kpiReminderSent?: boolean;
   kpiResult?: "hit" | "miss";
   resolvedDay?: number;
 }
@@ -378,6 +404,7 @@ export interface PendingPoach {
   labId: string;
   staffId: string;
   offeredSalary: number;
+  expiresAt?: number;
 }
 
 export interface PriceWar {
@@ -459,6 +486,7 @@ export interface PendingProspect {
   counterValue: number;
   privateCounterValue: number;
   day: number;
+  expiresAt?: number;
 }
 
 export interface HeatWave {
@@ -486,6 +514,8 @@ export interface PendingWorldEvent {
   modelId?: string;
   /** For a grid outage: "hq" or a region id. */
   dcId?: string;
+  /** Inbox deadline. Ignored events clear on this day. */
+  expiresAt?: number;
 }
 
 export interface WorldState {
@@ -513,6 +543,7 @@ export interface PendingAcquisition {
   id: string;
   amount: number;
   forced: boolean;
+  expiresAt?: number;
 }
 export interface FundingTerms {
   cashMult: number;
@@ -533,6 +564,62 @@ export interface RegionState {
   cityId: string;
   /** Purchased DC. Null on the home region (the HQ rack serves it). */
   dataCenter: DataCenterState | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Milestone 5                                                                */
+/* -------------------------------------------------------------------------- */
+
+export type InboxThreadKind =
+  | "funding"
+  | "prospect"
+  | "poach"
+  | "worldEvent"
+  | "acquisition"
+  | "opportunity"
+  | "digest"
+  | "fan"
+  | "notice"
+  | "board";
+
+export interface InboxMessage {
+  day: number;
+  fromKey: string;
+  bodyKey: string;
+  params?: Record<string, string | number>;
+}
+
+export interface InboxThread {
+  id: string;
+  kind: InboxThreadKind;
+  /** Id of the pending funding offer, prospect, poach, event, or acquisition. */
+  refId?: string;
+  /** Email address shown on the thread. */
+  address: string;
+  fromKey: string;
+  subjectKey: string;
+  signatureKey: string;
+  params: Record<string, string | number>;
+  messages: InboxMessage[];
+  day: number;
+  deadlineDay?: number;
+  read: boolean;
+  status: "open" | "resolved";
+  /** Extra actionable items wait behind the badge until a slot frees up. */
+  queued: boolean;
+}
+
+export interface ResearchState {
+  rp: number;
+  unlocked: ResearchNodeId[];
+  /** Days of university RP income left. */
+  universityDays: number;
+  totalRpEarned: number;
+}
+
+export interface OpportunityState {
+  active: OpportunityKind | null;
+  lastDay: number;
 }
 
 interface GameEventBase {
@@ -560,7 +647,9 @@ export type GameEvent =
   | (GameEventBase & { type: "board_check" })
   | (GameEventBase & { type: "kpi_check" })
   | (GameEventBase & { type: "coup_promise_check" })
-  | (GameEventBase & { type: "ppa_complete" });
+  | (GameEventBase & { type: "ppa_complete" })
+  | (GameEventBase & { type: "inbox_check" })
+  | (GameEventBase & { type: "opportunity_check" });
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
@@ -641,6 +730,8 @@ export interface GameState {
     name: string;
     logo: LogoConfig;
     cityId: string;
+    /** Derived email domain, for example "saint.ai". */
+    domain: string;
   };
   rack: RackState;
   ownedDatasets: DatasetId[];
@@ -717,6 +808,16 @@ export interface GameState {
   ending: EndingId | null;
   endingSeen: boolean;
   mode: "normal" | "sandbox";
+
+  /* Milestone 5 */
+  inbox: InboxThread[];
+  nextInboxId: number;
+  research: ResearchState;
+  opportunity: OpportunityState;
+  /** Day of the last demo day (runDemoDay or conference), for the cooldown. */
+  lastDemoDay: number;
+  /** Day of the last rival action, for the global cooldown. */
+  lastRivalActionDay: number;
 }
 
 export interface NewGameInput {

@@ -91,6 +91,8 @@ export const RIVALS = {
   /** Base days between actions for an aggression of 1.0. */
   baseIntervalDays: 16,
   jitter: 0.5,
+  /** Global cooldown: minimum days between any two rival actions. */
+  globalCooldownDays: 7,
   minUsersForActions: 300,
   /** Activity multiplier by player stage (users thresholds). */
   activityFiveKUsers: 5_000,

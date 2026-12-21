@@ -13,13 +13,19 @@ import {
 } from "@/components/ui/dialog";
 import type { EndingId } from "@/game";
 import { t, type MessageKey } from "@/i18n";
-import { formatMoney, formatNumber, formatPercent } from "@/lib/format";
+import {
+  formatGameDate,
+  formatMoney,
+  formatNumber,
+  formatPercent,
+} from "@/lib/format";
 import { useGameStore } from "@/store/useGameStore";
 
 /** Ending screen: the run's story, then keep playing. */
 export function EndingDialog() {
   const game = useGameStore((state) => state.game);
   const dismissEnding = useGameStore((state) => state.dismissEnding);
+  const locale = useGameStore((state) => state.locale);
 
   if (!game || !game.ending || game.endingSeen) return null;
   const ending: EndingId = game.ending;
@@ -55,7 +61,7 @@ export function EndingDialog() {
             />
             <StatCell
               label={t("ending.stats.days")}
-              value={formatNumber(game.day, 0)}
+              value={formatGameDate(game.day, locale)}
             />
             <StatCell
               label={t("ending.stats.equity")}

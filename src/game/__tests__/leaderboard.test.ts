@@ -179,9 +179,10 @@ describe("leaderboard", () => {
     s = acquireDataset(s, "web");
     s = startTraining(s, "nano", "web");
     // Jump the run close to the finish line with a score-boosting modifier so
-    // the final score clears the Frontier bar (40).
+    // the final score clears the Frontier bar (40). At 100k parameters the
+    // score multiplier is 0.8, so the modifier is higher than before M5.
     const run = s.activeRun!;
-    run.scoreModifier = 25;
+    run.scoreModifier = 40;
     run.decisionThresholds = [];
     run.decisionKinds = [];
     run.decisionsTriggered = 0;

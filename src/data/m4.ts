@@ -75,8 +75,8 @@ export type WorldEventTypeId =
 
 export const WORLD = {
   firstDay: 18,
-  minIntervalDays: 22,
-  maxIntervalDays: 40,
+  minIntervalDays: 20,
+  maxIntervalDays: 45,
   maxNews: 40,
   maxHeatWaves: 4,
   chipShortage: { priceMult: 1.5, minDays: 30, maxDays: 60 },
@@ -166,6 +166,7 @@ export const FUNDING_ROUNDS: readonly FundingRoundDef[] = [
 
 export const FUNDING = {
   offerExpiryDays: 10,
+  offerCooldownDays: 10,
   pitchCashMult: 0.8,
   pitchEquityMult: 1.25,
   maxEquityAsk: 0.5,
@@ -175,6 +176,9 @@ export const FUNDING = {
   hitCashMultCap: 1.5,
   missCashMult: 0.6,
   missEquityMult: 1.5,
+  negotiateCashMult: 1.1,
+  negotiateEquityAdd: 0.02,
+  negotiateWalkAwayChance: 0.3,
   valuation: {
     perUser: 20,
     revenueMultiple: 600,

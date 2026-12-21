@@ -30,12 +30,13 @@ export const REGION_ECONOMY = {
   dcGrowthBonus: 0.5,
   /** Share of a region's growth lost while a rival has a DC there and you do not. */
   rivalDcGrowthPenalty: 0.3,
-  /** Built DC rack: four T2 cards, upgraded power, CRAC. */
+  /** Built DC rack: four T2 cards, upgraded power, CRAC, six slots. */
   dcRack: {
     gpuTier: "t2" as const,
     gpuCount: 4,
-    slots: 4,
+    slots: 6,
     powerCapacityKW: 4,
+    upgradedPowerCapacityKW: 8,
     cooling: "crac" as const,
   },
 } as const;

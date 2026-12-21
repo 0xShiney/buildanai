@@ -4,13 +4,26 @@ import { getDataset } from "../data/datasets";
 import { getGpuTier, GPU_TIER_IDS } from "../data/gpus";
 import { CLOUD_RENTAL, TRUST } from "../data/m3";
 import { FUNDING, PPA } from "../data/m4";
+import { INBOX } from "../data/m5";
+import { getResearchNode, RESEARCH, type ResearchNodeId } from "../data/research";
 import { getModelTier } from "../data/models";
 import { getPlan } from "../data/plans";
 import { STAFF_ECONOMY } from "../data/staff";
 import { getCloudCap, getEffectiveCloudCompute } from "./cloud";
 import {
+  getRackMeta,
+  getRackPowerMax,
+  getRackSlots,
+  getRackTemperatureC,
+  getRackTotalKW,
+} from "./infrastructure";
+import { markThreadReadDraft, respondOpportunityDraft } from "./inbox";
+import {
+  canUnlockResearch,
+  getDistillWorkFraction,
+} from "./research";
+import {
   getMetrics,
-  getTemperatureC,
   isDatasetOwned,
   isModelUnlocked,
 } from "./derived";
@@ -53,7 +66,11 @@ import {
   isReleasedModel,
 } from "./serving";
 import { cloneState } from "./state";
-import { getDataQualityBonus } from "./staff";
+import {
+  getDataQualityBonus,
+  getInfraCoolingC,
+  getStaffHeatC,
+} from "./staff";
 import {
   clampTrust,
   type IncidentResponse,
@@ -62,6 +79,7 @@ import { completeTutorialStep, syncTutorial } from "./tutorial";
 import { getScoreBasePart } from "./training";
 import type {
   DatasetId,
+  DcMode,
   DecisionChoice,
   GameState,
   GpuTierId,
@@ -79,30 +97,33 @@ export { roundMoney } from "./events";
  */
 function afterHardwareChange(
   state: GameState,
+  dcId: string,
   change: { loadChanged: boolean; coolingChanged: boolean },
 ): void {
-  const metrics = getMetrics(state);
+  const meta = getRackMeta(state, dcId);
+  if (!meta) return;
+  const rack = meta.rack;
+  const totalKW = getRackTotalKW(state, rack);
 
-  if (
-    metrics.totalKW > metrics.powerCapacityKW + EPSILON &&
-    !state.rack.breakerTripped
-  ) {
-    state.rack.breakerOn = false;
-    state.rack.breakerTripped = true;
+  if (totalKW > rack.powerCapacityKW + EPSILON && !rack.breakerTripped) {
+    rack.breakerOn = false;
+    rack.breakerTripped = true;
     pushNotice(state, "bad", "power.breakerTripped");
-  } else if (state.rack.breakerTripped) {
-    state.rack.breakerOn = false;
+  } else if (rack.breakerTripped) {
+    rack.breakerOn = false;
   }
 
   if (change.loadChanged || change.coolingChanged) {
-    const tempC = getTemperatureC(state);
+    const tempC =
+      getRackTemperatureC(state, rack, meta.city, meta.ambientBonusC) -
+      (meta.isHome ? getInfraCoolingC(state) - getStaffHeatC(state) : 0);
     const shutdownNow = tempC >= BALANCE.heat.shutdownAtC - EPSILON;
-    if (shutdownNow && !state.rack.rackShutdown) {
+    if (shutdownNow && !rack.rackShutdown) {
       pushNotice(state, "bad", "heat.shutdown");
-    } else if (!shutdownNow && state.rack.rackShutdown) {
+    } else if (!shutdownNow && rack.rackShutdown) {
       pushNotice(state, "good", "heat.recovered");
     }
-    state.rack.rackShutdown = shutdownNow;
+    rack.rackShutdown = shutdownNow;
   }
 
   // Rented cloud cannot exceed the current 2× owned cap. Drop any excess when
@@ -111,136 +132,205 @@ function afterHardwareChange(
   if (state.cloudCompute > cloudCap) state.cloudCompute = cloudCap;
 }
 
-function firstFreeSlot(gpus: GameState["rack"]["gpus"]): number {
+function firstFreeSlot(
+  gpus: GameState["rack"]["gpus"],
+  slots: number,
+): number {
   const used = new Set(gpus.map((gpu) => gpu.slot));
-  for (let slot = 0; slot < BALANCE.gpuSlots; slot += 1) {
+  for (let slot = 0; slot < slots; slot += 1) {
     if (!used.has(slot)) return slot;
   }
-  return BALANCE.gpuSlots;
+  return slots;
 }
 
 /* -------------------------------------------------------------------------- */
 /* Hardware                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export function buyGpu(state: GameState, tierId: GpuTierId): GameState {
+export function buyGpu(
+  state: GameState,
+  tierId: GpuTierId,
+  dcId = "hq",
+): GameState {
   if (!GPU_TIER_IDS.includes(tierId)) return state;
   if (getGpuTier(tierId).id !== tierId) return state;
-  // T5 needs the PPA; export controls block T4/T5 in the HQ region.
+  // T5 needs Custom Silicon research; export controls block T4/T5.
   if (!canBuyGpuTier(state, tierId)) return state;
+  const meta = getRackMeta(state, dcId);
+  if (!meta) return state;
   const price = getGpuPrice(state, tierId);
-  // Inventory is not capped. Only installed cards compete for the four rack slots.
+  // Inventory is per data center and not capped. Only installed cards compete
+  // for that rack's slots.
   if (state.cash + EPSILON < price) return state;
 
   const s = cloneState(state);
   s.cash = roundMoney(s.cash - price);
-  s.rack.inventory.push(tierId);
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
+  target.rack.inventory.push(tierId);
   return s;
 }
 
-export function installGpu(state: GameState, inventoryIndex = 0): GameState {
-  const tierId = state.rack.inventory[inventoryIndex];
-  if (!tierId) return state;
-  if (state.rack.gpus.length >= BALANCE.gpuSlots) return state;
+export function installGpu(
+  state: GameState,
+  inventoryIndex = 0,
+  dcId = "hq",
+): GameState {
+  const meta = getRackMeta(state, dcId);
+  const tierId = meta?.rack.inventory[inventoryIndex];
+  if (!meta || !tierId) return state;
+  const slots = getRackSlots(state, dcId);
+  if (meta.rack.gpus.length >= slots) return state;
 
   const s = cloneState(state);
-  s.rack.inventory.splice(inventoryIndex, 1);
-  s.rack.gpus.push({
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
+  target.rack.inventory.splice(inventoryIndex, 1);
+  target.rack.gpus.push({
     id: `gpu-${s.nextId}`,
     tier: tierId,
     enabled: true,
-    slot: firstFreeSlot(s.rack.gpus),
+    slot: firstFreeSlot(target.rack.gpus, slots),
   });
   s.nextId += 1;
-  s.rack.gpus.sort((a, b) => a.slot - b.slot);
+  target.rack.gpus.sort((a, b) => a.slot - b.slot);
   s.stats.installs += 1;
 
-  afterHardwareChange(s, { loadChanged: true, coolingChanged: false });
+  afterHardwareChange(s, dcId, { loadChanged: true, coolingChanged: false });
   completeTutorialStep(s, "install");
   return s;
 }
 
-export function uninstallGpu(state: GameState, instanceId: string): GameState {
-  const index = state.rack.gpus.findIndex((gpu) => gpu.id === instanceId);
-  if (index < 0) return state;
+export function uninstallGpu(
+  state: GameState,
+  instanceId: string,
+  dcId = "hq",
+): GameState {
+  const meta = getRackMeta(state, dcId);
+  const index = meta?.rack.gpus.findIndex((gpu) => gpu.id === instanceId) ?? -1;
+  if (!meta || index < 0) return state;
 
   const s = cloneState(state);
-  const [removed] = s.rack.gpus.splice(index, 1);
-  s.rack.inventory.push(removed.tier);
-  afterHardwareChange(s, { loadChanged: true, coolingChanged: false });
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
+  const [removed] = target.rack.gpus.splice(index, 1);
+  target.rack.inventory.push(removed.tier);
+  afterHardwareChange(s, dcId, { loadChanged: true, coolingChanged: false });
   syncTutorial(s);
   return s;
 }
 
-export function toggleGpu(state: GameState, instanceId: string): GameState {
-  const index = state.rack.gpus.findIndex((gpu) => gpu.id === instanceId);
-  if (index < 0) return state;
+export function toggleGpu(
+  state: GameState,
+  instanceId: string,
+  dcId = "hq",
+): GameState {
+  const meta = getRackMeta(state, dcId);
+  const index = meta?.rack.gpus.findIndex((gpu) => gpu.id === instanceId) ?? -1;
+  if (!meta || index < 0) return state;
 
   const s = cloneState(state);
-  s.rack.gpus[index].enabled = !s.rack.gpus[index].enabled;
-  afterHardwareChange(s, { loadChanged: true, coolingChanged: false });
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
+  target.rack.gpus[index].enabled = !target.rack.gpus[index].enabled;
+  afterHardwareChange(s, dcId, { loadChanged: true, coolingChanged: false });
   syncTutorial(s);
   return s;
 }
 
-export function upgradePower(state: GameState): GameState {
-  if (
-    state.rack.powerCapacityKW >=
-    BALANCE.power.upgradedCapacityKW - EPSILON
-  ) {
-    return state;
-  }
+export function upgradePower(state: GameState, dcId = "hq"): GameState {
+  const meta = getRackMeta(state, dcId);
+  if (!meta) return state;
+  const max = getRackPowerMax(state, dcId);
+  if (meta.rack.powerCapacityKW >= max - EPSILON) return state;
   if (state.cash + EPSILON < BALANCE.power.upgradeCost) return state;
 
   const s = cloneState(state);
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
   s.cash = roundMoney(s.cash - BALANCE.power.upgradeCost);
-  s.rack.powerCapacityKW = BALANCE.power.upgradedCapacityKW;
+  target.rack.powerCapacityKW = max;
   pushNotice(s, "good", "power.upgraded");
   syncTutorial(s);
   return s;
 }
 
-export function upgradeCooling(state: GameState): GameState {
-  if (state.rack.cooling === "crac") return state;
+export function upgradeCooling(state: GameState, dcId = "hq"): GameState {
+  const meta = getRackMeta(state, dcId);
+  if (!meta || meta.rack.cooling === "crac") return state;
   if (state.cash + EPSILON < BALANCE.cooling.cracCost) return state;
 
   const s = cloneState(state);
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
   s.cash = roundMoney(s.cash - BALANCE.cooling.cracCost);
-  s.rack.cooling = "crac";
-  afterHardwareChange(s, { loadChanged: false, coolingChanged: true });
+  target.rack.cooling = "crac";
+  afterHardwareChange(s, dcId, { loadChanged: false, coolingChanged: true });
   pushNotice(s, "good", "cooling.cracInstalled");
   syncTutorial(s);
   return s;
 }
 
 /**
- * Flip the breaker. Turning it on only works when load fits under capacity and
- * the rack is not shut down by heat. Turning it off manually always works.
+ * Flip a rack's breaker. Turning it on only works when load fits under
+ * capacity and the rack is not shut down by heat. Turning it off always works.
  */
-export function setBreaker(state: GameState, on: boolean): GameState {
+export function setBreaker(
+  state: GameState,
+  on: boolean,
+  dcId = "hq",
+): GameState {
+  const meta = getRackMeta(state, dcId);
+  if (!meta) return state;
   if (!on) {
-    if (!state.rack.breakerOn) return state;
+    if (!meta.rack.breakerOn) return state;
     const s = cloneState(state);
-    s.rack.breakerOn = false;
+    const target = getRackMeta(s, dcId);
+    if (!target) return state;
+    target.rack.breakerOn = false;
     pushNotice(s, "info", "power.switchedOff");
     syncTutorial(s);
     return s;
   }
 
-  if (state.rack.breakerOn && !state.rack.breakerTripped) return state;
-  const metrics = getMetrics(state);
+  if (meta.rack.breakerOn && !meta.rack.breakerTripped) return state;
+  const totalKW = getRackTotalKW(state, meta.rack);
+  const tempC =
+    getRackTemperatureC(state, meta.rack, meta.city, meta.ambientBonusC) -
+    (meta.isHome ? getInfraCoolingC(state) - getStaffHeatC(state) : 0);
   const unsafe =
-    metrics.totalKW > metrics.powerCapacityKW + EPSILON ||
-    metrics.shutdown ||
-    state.rack.rackShutdown ||
-    metrics.temperatureC >= BALANCE.heat.shutdownAtC - EPSILON;
+    totalKW > meta.rack.powerCapacityKW + EPSILON ||
+    meta.rack.rackShutdown ||
+    tempC >= BALANCE.heat.shutdownAtC - EPSILON;
   if (unsafe) return state;
 
   const s = cloneState(state);
-  s.rack.breakerOn = true;
-  s.rack.breakerTripped = false;
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
+  target.rack.breakerOn = true;
+  target.rack.breakerTripped = false;
   pushNotice(s, "good", "power.breakerReset");
   syncTutorial(s);
+  return s;
+}
+
+/** Switch one data center between Auto, Training, and Inference. */
+export function setDcMode(
+  state: GameState,
+  dcId: string,
+  mode: DcMode,
+): GameState {
+  if (mode !== "auto" && mode !== "training" && mode !== "inference") {
+    return state;
+  }
+  const meta = getRackMeta(state, dcId);
+  if (!meta || meta.rack.mode === mode) return state;
+  const s = cloneState(state);
+  const target = getRackMeta(s, dcId);
+  if (!target) return state;
+  target.rack.mode = mode;
+  if (s.tutorial.active === "dcMode") completeTutorialStep(s, "dcMode");
+  else syncTutorial(s);
   return s;
 }
 
@@ -451,6 +541,8 @@ export function releaseModel(state: GameState, modelId: string): GameState {
     const leaderboard = getLeaderboard(s, next.score);
     if (leaderboard.playerRank <= 3) {
       addHype(s, BALANCE.hype.topThreeHype);
+      s.research.rp += RESEARCH.rpTopThree;
+      s.research.totalRpEarned += RESEARCH.rpTopThree;
       pushNotice(s, "good", "hype.topThree", {
         hype: BALANCE.hype.topThreeHype,
       });
@@ -481,7 +573,7 @@ export function distillModel(state: GameState, sourceId: string): GameState {
   const tier = getModelTier(source.tierId);
   const workTotal = Math.max(
     1,
-    Math.ceil(tier.work * BALANCE.distillation.workFraction - EPSILON),
+    Math.ceil(tier.work * getDistillWorkFraction(state) - EPSILON),
   );
   const run: TrainingRun = {
     id: `run-${s.nextId}`,
@@ -677,10 +769,12 @@ export function runDemoDay(state: GameState): GameState {
   if (state.gameOver) return state;
   const def = BALANCE.hype.demoDay;
   if (!getLiveModel(state)) return state;
+  if (state.day < state.lastDemoDay + INBOX.demoDayCooldownDays) return state;
   if (state.cash + EPSILON < def.cost) return state;
 
   const s = cloneState(state);
   s.cash = roundMoney(s.cash - def.cost);
+  s.lastDemoDay = s.day;
   addHype(s, def.hype);
   pushNotice(s, "good", "hype.demoDay", { hype: def.hype });
   syncTutorial(s);
@@ -728,6 +822,48 @@ export function cancelAnnouncement(state: GameState): GameState {
   const s = cloneState(state);
   s.announcement = null;
   triggerDisappointment(s);
+  syncTutorial(s);
+  return s;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Milestone 5 actions: research, opportunities                              */
+/* -------------------------------------------------------------------------- */
+
+export function unlockResearchNode(
+  state: GameState,
+  nodeId: string,
+): GameState {
+  if (!canUnlockResearch(state, nodeId)) return state;
+  const node = getResearchNode(nodeId as ResearchNodeId);
+  const s = cloneState(state);
+  s.research.rp = Math.max(0, s.research.rp - node.cost);
+  if (!s.research.unlocked.includes(node.id)) {
+    s.research.unlocked.push(node.id);
+  }
+  pushNotice(s, "good", "research.unlocked");
+  syncTutorial(s);
+  return s;
+}
+
+export function markThreadRead(state: GameState, threadId: string): GameState {
+  const s = cloneState(state);
+  if (!markThreadReadDraft(s, threadId)) return state;
+  const active = s.tutorial.active;
+  if (active === "inboxMail" || active === "worldInbox") {
+    completeTutorialStep(s, active);
+  } else {
+    syncTutorial(s);
+  }
+  return s;
+}
+
+export function respondOpportunity(
+  state: GameState,
+  accept: boolean,
+): GameState {
+  const s = cloneState(state);
+  if (!respondOpportunityDraft(s, accept)) return state;
   syncTutorial(s);
   return s;
 }

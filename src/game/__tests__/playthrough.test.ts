@@ -1,27 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { BALANCE } from "../../data/balance";
 import {
-  acceptOffer,
   acquireDataset,
   announceModel,
   buyGpu,
-  declineAcquisition,
   dismissEnding,
   dismissGoalSummary,
   distillModel,
   getBlockingModal,
   getMetrics,
-  getPendingFundingOffer,
   getUnrevealedModel,
   installGpu,
   markModelRevealed,
   releaseModel,
   resolveCoup,
   resolveDecision,
-  resolvePoach,
-  resolveProspect,
   respondIncident,
-  respondWorldEvent,
   runDemoDay,
   runTeaser,
   setBreaker,
@@ -33,7 +27,7 @@ import {
   upgradePower,
   type GameState,
 } from "../index";
-import { makeGame } from "./testUtils";
+import { autoUnlockResearch, makeGame, pumpInbox } from "./testUtils";
 
 type Preference = "safe" | "fast";
 
@@ -44,6 +38,23 @@ type Preference = "safe" | "fast";
 function clearModals(state: GameState, preference: Preference): GameState {
   let s = state;
   for (let guard = 0; guard < 600; guard += 1) {
+    s = pumpInbox(s, {
+      funding: "accept",
+      prospect: "decline",
+      poach: "release",
+      worldEvent: (state, event) =>
+        event.type === "dataLawsuit"
+          ? state.cash >= (event.fine ?? 0)
+            ? "settle"
+            : "fight"
+          : event.type === "gridOutage"
+            ? "sacrificeFree"
+            : "rideOut",
+      acquisition: "decline",
+      opportunity: "decline",
+      research: null,
+      skipNewTips: true,
+    });
     const modal = getBlockingModal(s);
     if (!modal) return s;
 
@@ -59,35 +70,13 @@ function clearModals(state: GameState, preference: Preference): GameState {
     } else if (modal === "reveal") {
       const model = getUnrevealedModel(s)!;
       s = markModelRevealed(s, model.id);
-    } else if (modal === "funding") {
-      const offer = getPendingFundingOffer(s)!;
-      s = acceptOffer(s, offer.id);
     } else if (modal === "goal") {
       s = dismissGoalSummary(s);
     } else if (modal === "incident") {
       // Publish the postmortem when affordable; otherwise deny it.
       s = respondIncident(s, s.cash >= 1_000 ? "postmortem" : "deny");
-    } else if (modal === "poach") {
-      // Let the staff member go so payroll stays low in this path.
-      s = resolvePoach(s, false);
-    } else if (modal === "worldEvent") {
-      const event = s.world.pendingEvent!;
-      s = respondWorldEvent(
-        s,
-        event.type === "dataLawsuit"
-          ? s.cash >= (event.fine ?? 0)
-            ? "settle"
-            : "fight"
-          : event.type === "gridOutage"
-            ? "sacrificeFree"
-            : "rideOut",
-      );
-    } else if (modal === "prospect") {
-      s = resolveProspect(s, "decline", false);
     } else if (modal === "coup") {
       s = resolveCoup(s, "stepAside");
-    } else if (modal === "acquisition") {
-      s = declineAcquisition(s);
     } else if (modal === "ending") {
       s = dismissEnding(s);
     } else {
@@ -204,12 +193,16 @@ describe("pacing playthroughs", () => {
     expect(firstReleaseDay).toBeLessThanOrEqual(14);
     expect(s.announcement).toBeNull();
     expect(s.stats.disappointments).toBe(0);
-    expect(s.hype).toBeGreaterThan(50);
+    // M5: 100k parameters cuts scores by 20%, so first-release hype is lower.
+    expect(s.hype).toBeGreaterThan(30);
     expect(s.stats.releases).toBe(1);
     expect(s.tutorial.active).toBe("momentum");
 
     // Start Small while Nano serves: push the slider to 80% training, run a
-    // demo day, and announce Small 30 days out.
+    // demo day, and announce Small 30 days out. Small needs the p3 research
+    // node, so simulate the RP earned by a few Nano runs.
+    s.research.rp += 120;
+    s = autoUnlockResearch(s, "spine");
     s = acquireDataset(s, "curated");
     s = runDemoDay(s);
     s = setTrainingShare(s, 90);
@@ -224,8 +217,9 @@ describe("pacing playthroughs", () => {
     s = releaseModel(s, small.id);
     expect(s.models.find((m) => m.status === "live")!.id).toBe(small.id);
     expect(s.announcement).toBeNull();
-    // Rival open-weights waves and longer incident-managed runs can shave hype.
-    expect(s.hype).toBeGreaterThan(40);
+    // Rival open-weights waves, lower M5 early scores, and incident-managed
+    // runs shave hype; any positive hype is enough to keep growing.
+    expect(s.hype).toBeGreaterThan(20);
     expect(s.users).toBeGreaterThan(0);
 
     // Distill the flagship Small into a mini for the Free plan.

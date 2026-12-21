@@ -1,5 +1,13 @@
 import { ENTERPRISE } from "../data/m4";
+import { INBOX, INBOX_ADDRESS } from "../data/m5";
 import { enqueueEvent, pushNotice, roundMoney } from "./events";
+import {
+  emailAddress,
+  findOpenInboxThread,
+  pushInboxThread,
+  resolveInboxThread,
+} from "./inbox";
+import { getEnterpriseValueMult } from "./research";
 import { EPSILON, nextInt, nextRandom } from "./rng";
 import { getLiveModel } from "./serving";
 import { getStaffCount } from "./staff";
@@ -60,9 +68,10 @@ export function getEnterpriseValue(state: GameState): number {
     hypeNorm * ENTERPRISE.hypeWeight +
     trustNorm * ENTERPRISE.trustWeight;
   const raw =
-    ENTERPRISE.minValue +
-    (ENTERPRISE.maxValue - ENTERPRISE.minValue) * weighted;
-  return roundTo(clamp(raw, ENTERPRISE.minValue, ENTERPRISE.maxValue), 1_000);
+    (ENTERPRISE.minValue +
+      (ENTERPRISE.maxValue - ENTERPRISE.minValue) * weighted) *
+    getEnterpriseValueMult(state);
+  return roundTo(raw, 1_000);
 }
 
 export function getActiveContracts(state: GameState): EnterpriseContract[] {
@@ -105,6 +114,31 @@ function buildProspect(state: GameState): PendingProspect {
   return prospect;
 }
 
+/** Add the inbox email for a prospect. Used on creation and on migration. */
+export function pushProspectThread(
+  state: GameState,
+  prospect: PendingProspect,
+): void {
+  if (findOpenInboxThread(state, "prospect", prospect.id)) return;
+  pushInboxThread(state, {
+    kind: "prospect",
+    refId: prospect.id,
+    address: emailAddress(state, INBOX_ADDRESS.contact),
+    fromKey: "inbox.sender.prospect",
+    subjectKey: "inbox.prospect.subject",
+    signatureKey: "inbox.signature.prospect",
+    bodyKey: "inbox.prospect.body",
+    params: {
+      client: prospect.client,
+      value: `$${prospect.value.toLocaleString("en-US")}`,
+      daily: `$${Math.round(prospect.value / ENTERPRISE.contractDays).toLocaleString("en-US")}`,
+      privateValue: `$${prospect.privateValue.toLocaleString("en-US")}`,
+      days: ENTERPRISE.contractDays,
+    },
+    deadlineDay: prospect.expiresAt,
+  });
+}
+
 /** Daily event: send a prospect when the player qualifies. */
 export function processEnterpriseCheck(state: GameState): void {
   if (
@@ -115,8 +149,11 @@ export function processEnterpriseCheck(state: GameState): void {
     isEnterpriseEligible(state) &&
     state.day >= state.lastProspectDay + ENTERPRISE.prospectGapDays
   ) {
-    state.pendingProspect = buildProspect(state);
+    const prospect = buildProspect(state);
+    prospect.expiresAt = state.day + INBOX.actionableDeadlineDays;
+    state.pendingProspect = prospect;
     state.lastProspectDay = state.day;
+    pushProspectThread(state, prospect);
   }
   enqueueEvent(state, {
     type: "enterprise_check",
@@ -186,6 +223,7 @@ export function resolveProspectDraft(
     });
   }
   state.pendingProspect = null;
+  resolveInboxThread(state, "prospect", prospect.id);
   return true;
 }
 

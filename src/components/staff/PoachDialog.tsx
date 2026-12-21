@@ -2,7 +2,7 @@
 
 import { UsersThree } from "@phosphor-icons/react";
 import {
-  BlockingDialogContent,
+  ActionDialogContent,
   DialogEyebrow,
 } from "@/components/ui/blocking-dialog";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { t, type MessageKey } from "@/i18n";
 import { formatMoney } from "@/lib/format";
 import { useGameStore } from "@/store/useGameStore";
 
-export function PoachDialog() {
+export function PoachDialog({ onClose }: { onClose: () => void }) {
   const game = useGameStore((state) => state.game);
   const resolvePoach = useGameStore((state) => state.resolvePoach);
 
@@ -32,8 +32,13 @@ export function PoachDialog() {
   const offered = formatMoney(poach.offeredSalary);
 
   return (
-    <Dialog open onOpenChange={() => {}}>
-      <BlockingDialogContent>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ActionDialogContent>
         <div className="p-5 sm:p-6">
           <DialogEyebrow>{t("rival.dialog.eyebrow")}</DialogEyebrow>
 
@@ -86,7 +91,7 @@ export function PoachDialog() {
             </Button>
           </div>
         </div>
-      </BlockingDialogContent>
+      </ActionDialogContent>
     </Dialog>
   );
 }

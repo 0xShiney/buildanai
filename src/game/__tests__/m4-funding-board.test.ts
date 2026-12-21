@@ -78,7 +78,11 @@ describe("funding rounds and KPIs", () => {
     expect(offer.kpi.target).toBe(Math.max(1_000, Math.round(offer.kpi.startValue * 3)));
     expect(offer.kpi.deadlineDays).toBeGreaterThanOrEqual(60);
     expect(offer.kpi.deadlineDays).toBeLessThanOrEqual(90);
-    expect(getBlockingModal(d1)).toBe("funding");
+    // M5: funding offers are actionable inbox items and never pause the game.
+    expect(getBlockingModal(d1)).toBeNull();
+    expect(
+      d1.inbox.some((thread) => thread.kind === "funding" && thread.status === "open"),
+    ).toBe(true);
 
     const accepted = acceptOffer(d1, offer.id);
     expect(accepted.cash).toBeCloseTo(d1.cash + 50_000, 2);
@@ -397,7 +401,10 @@ describe("board trust and the coup", () => {
         Math.round(getValuation(s) * BOARD.acquisition.valuationFactor + s.cash),
       ),
     );
-    expect(getBlockingModal(s)).toBe("acquisition");
+    expect(getBlockingModal(s)).toBeNull();
+    expect(
+      s.inbox.some((thread) => thread.kind === "acquisition" && thread.status === "open"),
+    ).toBe(true);
 
     const accepted = acceptAcquisition(s);
     expect(accepted.mode).toBe("sandbox");

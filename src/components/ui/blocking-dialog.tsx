@@ -36,6 +36,31 @@ export function BlockingDialogContent({
   );
 }
 
+/**
+ * Shell for actionable inbox dialogs. The game keeps running, so the player
+ * can close it at any time with the X, Escape, or a click outside.
+ */
+export function ActionDialogContent({
+  className,
+  children,
+  width = "sm",
+  ...props
+}: BlockingDialogContentProps) {
+  return (
+    <DialogContent
+      showCloseButton
+      className={cn(
+        "max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto rounded-lg border border-border bg-card p-0 ring-0",
+        width === "md" ? "sm:max-w-[540px]" : "sm:max-w-[460px]",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+    </DialogContent>
+  );
+}
+
 export function DialogEyebrow({
   children,
   tone = "primary",

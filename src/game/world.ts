@@ -1,14 +1,22 @@
 import { getCity } from "../data/cities";
 import { CONTINENT_IDS, type ContinentId } from "../data/continents";
 import { getGpuTier, GPU_TIER_IDS } from "../data/gpus";
-import { PPA, WORLD, type WorldEventTypeId } from "../data/m4";
+import { WORLD, type WorldEventTypeId } from "../data/m4";
+import { INBOX, INBOX_ADDRESS } from "../data/m5";
 import {
   enqueueEvent,
   pushNewsItem,
   pushNotice,
   roundMoney,
 } from "./events";
+import {
+  emailAddress,
+  findOpenInboxThread,
+  pushInboxThread,
+  resolveInboxThread,
+} from "./inbox";
 import { EPSILON, nextBetween, nextInt, nextRandom } from "./rng";
+import { hasResearch } from "./research";
 import { getLiveModel } from "./serving";
 import { clampTrust } from "./trust";
 import { syncTutorial } from "./tutorial";
@@ -51,11 +59,11 @@ export function isGpuExportBlocked(state: GameState, tierId: GpuTierId): boolean
   return state.world.exportRegions.includes(homeRegionId(state));
 }
 
-/** T5 needs an active PPA; T4/T5 can be blocked by export controls. */
+/** T5 needs Custom Silicon research (which needs an active PPA); T4/T5 can be blocked by export controls. */
 export function canBuyGpuTier(state: GameState, tierId: GpuTierId): boolean {
   if (!GPU_TIER_IDS.includes(tierId)) return false;
   const tier = getGpuTier(tierId);
-  if (tier.requiresPpa && state.ppaStatus !== PPA.t5Unlock) return false;
+  if (tier.requiresPpa && !hasResearch(state, "customSilicon")) return false;
   if (isGpuExportBlocked(state, tierId)) return false;
   return true;
 }
@@ -63,11 +71,13 @@ export function canBuyGpuTier(state: GameState, tierId: GpuTierId): boolean {
 /** Extra ambient temperature in a region from active heat waves. */
 export function getRegionAmbientBonus(
   state: GameState,
-  regionId: ContinentId,
+  regionId: string,
 ): number {
   let bonus = 0;
   for (const wave of state.world.heatWaves) {
-    if (wave.daysLeft > 0 && wave.regions.includes(regionId)) bonus += wave.bonusC;
+    if (wave.daysLeft > 0 && wave.regions.includes(regionId as ContinentId)) {
+      bonus += wave.bonusC;
+    }
   }
   return bonus;
 }
@@ -253,8 +263,40 @@ function applyWorldEvent(state: GameState, type: WorldEventTypeId): void {
     }
   }
 
+  event.expiresAt = event.expiresAt ?? state.day + INBOX.actionableDeadlineDays;
   state.world.pendingEvent = event;
   state.stats.worldEvents += 1;
+  pushWorldEventThread(state, event);
+}
+
+/** Add the inbox email for a world event. Used on fire and on migration. */
+export function pushWorldEventThread(
+  state: GameState,
+  event: PendingWorldEvent,
+): void {
+  if (findOpenInboxThread(state, "worldEvent", event.id)) return;
+  const home = homeRegionId(state);
+  const regionId = event.dcId && event.dcId !== "hq" ? event.dcId : (event.regions?.[0] ?? home);
+  const mailParams: Record<string, string | number> = {
+    days: event.days ?? 0,
+    pct: Math.round((WORLD.chipShortage.priceMult - 1) * 100),
+    price: `$${getGpuPrice(state, "t2").toLocaleString("en-US")}`,
+    bonus: event.bonusC ?? WORLD.heatWave.bonusC,
+    fine: `$${Math.round(event.fine ?? 0).toLocaleString("en-US")}`,
+    trust: WORLD.dataLawsuit.trustLoss,
+    regionKey: `continent.${regionId}`,
+  };
+  pushInboxThread(state, {
+    kind: "worldEvent",
+    refId: event.id,
+    address: emailAddress(state, INBOX_ADDRESS.press),
+    fromKey: "inbox.sender.world",
+    subjectKey: `inbox.world.${event.type}.subject`,
+    signatureKey: "inbox.signature.world",
+    bodyKey: `inbox.world.${event.type}.body`,
+    params: mailParams,
+    deadlineDay: event.expiresAt,
+  });
 }
 
 function scheduleNextWorldEvent(state: GameState): void {
@@ -381,6 +423,7 @@ function resolveWorldEventDraft(
       break;
     }
   }
+  resolveInboxThread(state, "worldEvent", event.id);
   return true;
 }
 

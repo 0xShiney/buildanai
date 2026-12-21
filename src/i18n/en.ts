@@ -26,7 +26,7 @@ const notices = {
   "notice.power.breakerReset": "Breaker back on. Compute is flowing.",
   "notice.power.switchedOff": "Breaker switched off. Compute is stopped.",
   "notice.power.upgraded":
-    "Power capacity is now 4.0 kW. Flip the breaker if it tripped.",
+    "Power capacity upgraded. Flip the breaker if it tripped.",
   "notice.cooling.cracInstalled": "CRAC installed. The rack runs cooler.",
   "notice.heat.shutdown":
     "Rack shut down: it hit 95°C. Remove load or change cooling.",
@@ -34,7 +34,7 @@ const notices = {
   "notice.goal.reached": "8,000 users. Milestone 1 complete.",
   "notice.hype.teaser": "Teaser is out. Hype +{hype}.",
   "notice.hype.demoDay": "Demo day packed the room. Hype +{hype}.",
-  "notice.hype.announced": "Date promised. Hype +{hype}. Ship before day {day}.",
+  "notice.hype.announced": "Date promised. Hype +{hype}. Ship on time to keep it.",
   "notice.hype.onTime": "You shipped on time. Hype +{hype}.",
   "notice.hype.disappointment": "Overpromised. Users noticed.",
   "notice.hype.priceDrop": "Price drop announced. Hype +{hype}.",
@@ -161,6 +161,13 @@ const notices = {
   "notice.ppa.complete":
     "Nuclear PPA is live. Power tariff × 0.3 in every data center.",
   "notice.stage.up": "Your lab moved up a stage.",
+  "notice.funding.negotiated": "Offer improved: {amount}.",
+  "notice.funding.walkedAway":
+    "The investor walked away. The offer is gone.",
+  "notice.opportunity.accepted": "Opportunity accepted.",
+  "notice.opportunity.declined": "Opportunity declined.",
+  "notice.opportunity.expired": "The opportunity expired.",
+  "notice.research.unlocked": "New research unlocked.",
 } as const satisfies Record<`notice.${NoticeKey}`, string>;
 
 const messages = {
@@ -259,7 +266,7 @@ const messages = {
   "hud.net": "Net / day",
   "hud.compute": "Compute",
   "hud.users": "Users",
-  "hud.day": "Day",
+  "hud.day": "Date",
   "hud.inference": "Inference",
   "hud.noLiveModel": "No live model",
   "hud.utilization": "{demand} / {capacity}",
@@ -329,7 +336,6 @@ const messages = {
   "hq.rack.installAria": "Install {gpu}",
   "hq.rack.computeSummary": "{value} effective compute",
   "hq.rack.computeRaw": "raw {value}",
-  "hq.rack.rackFull": "All four slots are full.",
 
   "gpu.t1.name": "T1 ex-gaming",
   "gpu.t1.short": "T1",
@@ -372,17 +378,20 @@ const messages = {
   "hq.cooling.buyAria": "Add CRAC cooling for {price}",
 
   "hq.powerUpgrade.title": "Power upgrade",
-  "hq.powerUpgrade.meta": "2.0 kW → 4.0 kW capacity",
   "hq.powerUpgrade.button": "Upgrade power",
-  "hq.powerUpgrade.done": "4.0 kW installed",
-  "hq.powerUpgrade.buyAria": "Upgrade power capacity to 4.0 kW for {price}",
 
   "hq.shop.title": "GPU shop",
-  "hq.shop.desc": "Each card takes one of four rack slots.",
+  "hq.shop.desc": "Each card takes one rack slot.",
+  "hq.rack.fullSlots": "All {slots} slots are full.",
+  "hq.rack.slotsCount":
+    "{installed} / {slots} slots used · {inventory} in inventory",
+  "hq.powerUpgrade.metaMax": "Up to {max} kW capacity",
+  "hq.powerUpgrade.doneMax": "{max} kW installed",
+  "hq.powerUpgrade.buyAriaMax":
+    "Upgrade power capacity to {max} kW for {price}",
   "hq.shop.buy": "Buy",
   "hq.shop.buyAria": "Buy {gpu} for {price}",
   "hq.shop.specs": "{compute} compute · {kw} kW",
-  "hq.shop.ownedCount": "{installed}/{slots} slots used · {inventory} in inventory",
 
   "hq.reset": "Reset save",
 
@@ -694,7 +703,7 @@ const messages = {
     "Price drop promo ready: lower a Plus or Pro price for +5 hype.",
   "hype.priceDropCooldown": "Price drop promo in {days} day(s).",
   "hype.announcement": "Announcement",
-  "hype.announcementValue": "{model} · due day {day}",
+  "hype.announcementValue": "{model} · due {date}",
   "hype.announcementDays": "{days}d left",
   "hype.announcementOverdue": "Overdue",
   "hype.cancelAnnounce": "Cancel announcement",
@@ -729,7 +738,7 @@ const messages = {
     "Promise a date: Hype +15 now, +25 if you ship on time. Miss it and users notice.",
   "training.announce.button": "Announce in {days}d",
   "training.announce.active":
-    "Announcing {model} · due day {day} ({days} left)",
+    "Announcing {model} · due {date} ({days} left)",
   "training.announce.cancel": "Cancel",
 
   "models.mini.name": "{model} Mini",
@@ -949,7 +958,6 @@ const messages = {
 
   "news.title": "News",
   "news.empty": "Quiet for now. Rivals are watching.",
-  "news.day": "Day {day}",
   "news.openAria": "Open news: {text}",
   "news.hook": "Open counter-play",
   "news.release": "{lab} shipped a model. Score {score}.",
@@ -1210,7 +1218,7 @@ const messages = {
     "{cost} · {days}-day build · power tariff × {factor} in every data center, for good. It also unlocks T5 chips.",
   "ppa.start": "Start PPA for {cost}",
   "ppa.needCash": "Need {cost} in cash.",
-  "ppa.building": "Building. Ready on day {day}.",
+  "ppa.building": "Building. Ready on {date}.",
   "ppa.active": "Active. Power is cheap for good.",
   "ppa.bill": "Power bill {current}/day → {after}/day with the PPA.",
   "ppa.t5Locked": "Needs active PPA",
@@ -1240,10 +1248,241 @@ const messages = {
   "news.coup": "The board moves against the founder.",
   "news.world.eyebrow": "World",
 
-  "lang.label": "Language",
   "lang.en": "English",
   "lang.id": "Bahasa Indonesia",
   "lang.aria": "Switch language",
+
+  "nav.inbox": "Inbox",
+  "nav.research": "Research",
+  "panel.inbox.title": "Inbox",
+  "panel.inbox.desc":
+    "Pitches, contracts, press, and the monthly digest. Messages wait here; the game never pauses for them.",
+  "panel.research.title": "Research",
+  "panel.research.desc":
+    "Spend Research Points on bigger parameters, model tech, and data center upgrades.",
+
+  "hud.date": "{date}",
+  "hud.inboxAria": "Open inbox. {count} unread.",
+
+  "tutorial.inboxMail": "Messages land in the inbox. Open one.",
+  "tutorial.worldInbox": "A world event arrived. Read it in the inbox.",
+  "tutorial.research": "Your lab earns Research Points. Spend them here.",
+  "tutorial.firstRp": "You earned Research Points. Spend them on research.",
+  "tutorial.dcMode": "Set each data center to Auto, Training, or Inference.",
+
+  "mode.label": "Mode",
+  "mode.auto": "Auto",
+  "mode.training": "Training",
+  "mode.inference": "Inference",
+  "mode.autoHint": "Shares compute between training and inference.",
+  "mode.trainingHint": "All compute goes to training.",
+  "mode.inferenceHint": "All compute serves inference.",
+  "mode.aria": "Data center mode",
+
+  "email.label": "Email",
+  "company.email": "{email}",
+
+  "inbox.eyebrow": "Inbox",
+  "inbox.title": "Inbox",
+  "inbox.empty":
+    "No messages yet. Pitches, contracts, press, and the monthly digest land here.",
+  "inbox.back": "All messages",
+  "inbox.from": "From",
+  "inbox.to": "To",
+  "inbox.daysLeft": "{days}d left",
+  "inbox.expiresToday": "Expires today",
+  "inbox.expired": "Expired",
+  "inbox.resolved": "Done",
+  "inbox.new": "New",
+  "inbox.unreadAria": "{count} unread",
+  "inbox.moreWaiting": "{count} more waiting",
+  "inbox.openAria": "Open message: {subject}",
+  "inbox.sender.digest": "Lab Digest",
+  "inbox.signature.digest": "— The Lab Digest team",
+  "inbox.sender.fan": "A user",
+  "inbox.signature.fan": "— Sent from the app",
+  "inbox.sender.prospect": "Procurement desk",
+  "inbox.signature.prospect": "— Procurement, {client}",
+  "inbox.sender.recruiter": "Talent scout",
+  "inbox.signature.recruiter": "— Hiring team, {lab}",
+  "inbox.sender.world": "The Wire",
+  "inbox.signature.world": "— The Wire desk",
+  "inbox.sender.acquirer": "Corporate development",
+  "inbox.signature.acquirer": "— Corporate development",
+  "inbox.signature.investor": "— {nameKey}, {firmKey}",
+  "inbox.signature.opportunity": "— Partnerships desk",
+  "inbox.investor.preseed.name": "Maya Chen",
+  "inbox.investor.preseed.firm": "Halcyon Angels",
+  "inbox.investor.seed.name": "Ravi Patel",
+  "inbox.investor.seed.firm": "Northstar Seed",
+  "inbox.investor.a.name": "Sofia Alvarez",
+  "inbox.investor.a.firm": "Meridian Ventures",
+  "inbox.investor.b.name": "Daniel Okafor",
+  "inbox.investor.b.firm": "Summit Growth",
+  "inbox.kpi.users": "reach {target} users",
+  "inbox.kpi.revenue": "reach {target}/day in revenue",
+  "inbox.kpi.score": "reach a {target} benchmark score",
+  "inbox.funding.subject":
+    "{roundKey} from {firmKey}: {amount} for {equity}%",
+  "inbox.funding.body":
+    "Hi,\n\n{nameKey} here from {firmKey}. We want in on your {roundKey} round: {amount} for {equity}% equity.\n\nOur board asks for one promise: {kpiKey} within {days} days.\n\nAccept, negotiate once, or park it. You have {offerDays} days.\n\n— {nameKey}",
+  "inbox.funding.parked":
+    "Parked. You now have {offerDays} days before this offer expires.",
+  "inbox.funding.expired": "The offer expired. We are out.",
+  "inbox.funding.walked": "We are out. The new terms moved too far for us.",
+  "inbox.funding.negotiated":
+    "Deal. New terms: {amount} for {equity}% equity. The promise stands.",
+  "inbox.funding.kpiHitFollowup":
+    "Promise kept. Board trust +{trust}. Next round cash ×{cashMult}.",
+  "inbox.funding.kpiMissFollowup":
+    "Promise missed. Board trust −{trust}. Next round is a down round: cash ×{cashMult}, equity ask ×{equityMult}.",
+  "inbox.funding.kpiReminder":
+    "{daysLeft} days left on your promise: {kpiKey}.",
+  "inbox.board.warning":
+    "Board trust is {trust}, below the safe line of {threshold}. One more miss and the board moves to take control.",
+  "inbox.prospect.subject": "{client} wants an enterprise contract",
+  "inbox.prospect.body":
+    "We want {value} of enterprise coverage over {days} days, paid daily. Private deployment is {privateValue}. Reply before the deadline shown above or the budget goes elsewhere.",
+  "inbox.poach.subject": "{lab} wants to hire your {roleKey}",
+  "inbox.poach.body":
+    "{lab} offered your {roleKey} a bigger salary. Match it to keep them, or let them go.",
+  "inbox.world.chipShortage.subject": "Chip shortage: GPU prices jump {pct}%",
+  "inbox.world.chipShortage.body":
+    "GPU prices are up {pct}% for {days} days. If you need T2 cards, stock up at {price} or wait it out. Reply to choose.",
+  "inbox.world.exportControls.subject": "Export controls hit {regionKey}",
+  "inbox.world.exportControls.body":
+    "New export controls block T4 and T5 chips in {regionKey} for {days} days. Reply to acknowledge.",
+  "inbox.world.heatWave.subject": "Heat wave: +{bonus}°C for {days} days",
+  "inbox.world.heatWave.body":
+    "Ambient temperature is up {bonus}°C for {days} days. Throttle one GPU or ride it out. Reply to choose.",
+  "inbox.world.dataLawsuit.subject": "Data lawsuit: fine up to {fine}",
+  "inbox.world.dataLawsuit.body":
+    "A lawsuit says your web-crawl data was used without consent. Settling costs {fine} and trust −{trust}. Or fight in court. Reply to choose.",
+  "inbox.world.gridOutage.subject": "Grid outage in {regionKey}",
+  "inbox.world.gridOutage.body":
+    "{regionKey} is offline for {days} days. Choose what to sacrifice: Free growth or API customers. Reply to choose.",
+  "inbox.acquisition.subject": "Acquisition offer: {amount}",
+  "inbox.acquisition.body":
+    "A strategic buyer offers {amount} in cash for the lab. Accept to cash out and keep playing as a sandbox, or refuse. You have {days} days.",
+  "inbox.acquisition.bodyForced":
+    "The board forced this acquisition offer: {amount}. Accept to cash out and keep playing as a sandbox, or refuse and keep fighting. You have {days} days.",
+  "funding.negotiate": "Negotiate",
+  "funding.negotiateNote":
+    "+10% cash and +2% equity ask. {chance}% chance the investor walks away.",
+  "funding.negotiateDone": "Already negotiated.",
+  "opportunity.eyebrow": "Opportunity",
+  "opportunity.title.university": "Research partnership with State University",
+  "opportunity.title.interview": "Interview with Daily Tech Journalist",
+  "opportunity.title.conference": "Demo slot at AI Summit",
+  "opportunity.desc.university":
+    "Pay {cost} to sponsor a joint lab. In return you earn +{rp} RP per day for {days} days.",
+  "opportunity.desc.interview":
+    "Free. Hype +{hype}. {chance}% chance the reporter misquotes you: trust −{trust}.",
+  "opportunity.desc.conference":
+    "Pay {cost}. Hype +{hype}. Counts as a demo day, so the next demo day waits 14 days.",
+  "opportunity.accept": "Accept",
+  "opportunity.decline": "Decline",
+  "opportunity.needCash": "Need {cost} in cash.",
+  "onboarding.city.email": "Your email: {email}",
+  "inbox.opportunity.university.from": "State University",
+  "inbox.opportunity.university.subject": "Research partnership for your lab",
+  "inbox.opportunity.university.body":
+    "Our lab can partner with yours. A paid research contract gives steady Research Points every day for two months. Reply within 10 days to accept or decline.",
+  "inbox.opportunity.interview.from": "Daily Tech Journalist",
+  "inbox.opportunity.interview.subject":
+    "Interview request: show your model to the world",
+  "inbox.opportunity.interview.body":
+    "A reporter wants to interview you about your latest model. It brings hype, but a misquote could hurt trust. Reply within 10 days to accept or decline.",
+  "inbox.opportunity.conference.from": "AI Summit",
+  "inbox.opportunity.conference.subject": "Speaking slot at AI Summit",
+  "inbox.opportunity.conference.body":
+    "AI Summit offers you a demo slot. It costs money and boosts hype. Reply within 10 days to accept or decline.",
+  "inbox.fan.angry.subject": "This is not good enough",
+  "inbox.fan.angry.body":
+    "Honestly, this is not good enough. There are {users} of us here and we expect better.",
+  "inbox.fan.thanks.subject": "Thank you for this model",
+  "inbox.fan.thanks.body":
+    "Just wanted to say thanks. {users} of us rely on you every day. Keep it up.",
+  "inbox.fan.excited.subject": "This thing is amazing",
+  "inbox.fan.excited.body":
+    "I cannot stop playing with your latest model. All {users} of us are hooked. What is next?",
+  "inbox.fan.neutral.subject": "Feedback on your model",
+  "inbox.fan.neutral.body":
+    "I use your product every day with {users} others. It works, but I have notes.",
+  "inbox.digest.subject": "Your monthly digest",
+  "inbox.digest.body":
+    "Monthly digest:\n\nUsers: {users}\nRevenue: {revenue} per day\nCash: {cash}\nIncidents so far: {incidents}\nBest benchmark: {score}\nTop rival: {rival} ({rivalScore})",
+
+  "research.rp": "Research Points",
+  "research.rpValue": "{rp} RP",
+  "research.rpPerDay": "+{rp}/day",
+  "research.branch.parameters": "Parameters",
+  "research.branch.model": "Model tech",
+  "research.branch.infrastructure": "Infrastructure",
+  "research.node.p0.name": "100k parameters",
+  "research.node.p0.desc": "Starting architecture. 100k parameters.",
+  "research.node.p1.name": "350k parameters",
+  "research.node.p1.desc": "Scale to 350k parameters.",
+  "research.node.p2.name": "1M parameters",
+  "research.node.p2.desc": "Scale to 1M parameters.",
+  "research.node.p3.name": "10M parameters",
+  "research.node.p3.desc": "10M parameters. Unlocks the Small model tier.",
+  "research.node.p4.name": "100M parameters",
+  "research.node.p4.desc": "100M parameters.",
+  "research.node.p5.name": "1B parameters",
+  "research.node.p5.desc": "1B parameters. Unlocks the Medium model tier.",
+  "research.node.p6.name": "10B parameters",
+  "research.node.p6.desc": "10B parameters. Unlocks the Large model tier.",
+  "research.node.p7.name": "100B parameters",
+  "research.node.p7.desc": "100B parameters.",
+  "research.node.p8.name": "1T parameters",
+  "research.node.p8.desc": "1T parameters. Unlocks the Frontier model tier.",
+  "research.node.tokenization.name": "Tokenization",
+  "research.node.tokenization.desc": "Better tokenizer: benchmark score +3.",
+  "research.node.fastAttention.name": "Fast attention",
+  "research.node.fastAttention.desc": "Training speed +10%.",
+  "research.node.context32k.name": "32k context",
+  "research.node.context32k.desc": "API customers +20%.",
+  "research.node.context128k.name": "128k context",
+  "research.node.context128k.desc": "Enterprise contract value +15%.",
+  "research.node.fp8.name": "FP8 inference",
+  "research.node.fp8.desc": "Serving inference weight −20%.",
+  "research.node.syntheticFilter.name": "Synthetic data filter",
+  "research.node.syntheticFilter.desc": "Synthetic dataset quality +15.",
+  "research.node.rlvr.name": "RLVR reasoning",
+  "research.node.rlvr.desc": "Reasoning benchmark score +5.",
+  "research.node.distillationEfficiency.name": "Distillation efficiency",
+  "research.node.distillationEfficiency.desc":
+    "Distilled mini models need 40% less work.",
+  "research.node.moe.name": "Mixture of Experts",
+  "research.node.moe.desc": "Prerequisite for Frontier architecture.",
+  "research.node.frontierArchitecture.name": "Frontier architecture",
+  "research.node.frontierArchitecture.desc": "Prerequisite for 1T parameters.",
+  "research.node.liquidCooling.name": "Liquid cooling",
+  "research.node.liquidCooling.desc": "CRAC cooling k drops from 18 to 12.",
+  "research.node.immersion.name": "Immersion cooling",
+  "research.node.immersion.desc":
+    "CRAC cooling k drops to 8. Power bill PUE × 1.1.",
+  "research.node.interconnect.name": "Interconnect",
+  "research.node.interconnect.desc":
+    "Removes the −20% network penalty above 4 enabled GPUs.",
+  "research.node.powerCapping.name": "Power capping",
+  "research.node.powerCapping.desc": "Every GPU draws 15% less power.",
+  "research.node.customSilicon.name": "Custom silicon",
+  "research.node.customSilicon.desc":
+    "Unlocks the T5 GPU. Needs an active nuclear PPA.",
+  "research.unlock": "Unlock",
+  "research.unlocked": "Unlocked",
+  "research.locked": "Locked",
+  "research.available": "Available",
+  "research.unaffordable": "Not enough RP",
+  "research.cost": "{cost} RP",
+  "research.needRp": "Need {cost} RP",
+  "research.needNode": "Requires {node}",
+  "research.needPpa": "Requires an active nuclear PPA",
+  "research.treeAria": "Research tree",
+  "research.rpAria": "Research Points available",
+  "research.unlockAria": "Unlock {node} for {cost} RP",
 
   ...notices,
 } as const;

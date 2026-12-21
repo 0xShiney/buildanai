@@ -6,24 +6,21 @@ export type BlockingModal =
   | "gameover"
   | "decision"
   | "incident"
-  | "poach"
-  | "prospect"
-  | "worldEvent"
   | "coup"
-  | "acquisition"
   | "reveal"
   | "goal"
-  | "funding"
   | "ending";
 
 const PANEL_ORDER: readonly PanelId[] = [
   "hq",
+  "inbox",
   "data",
   "training",
   "models",
   "pricing",
   "leaderboard",
   "staff",
+  "research",
   "funding",
 ];
 
@@ -47,14 +44,9 @@ export function getBlockingModal(state: GameState): BlockingModal | null {
   if (state.gameOver) return "gameover";
   if (state.activeRun?.pendingDecision) return "decision";
   if (state.pendingIncident) return "incident";
-  if (state.pendingPoach) return "poach";
-  if (state.pendingProspect) return "prospect";
-  if (state.world.pendingEvent) return "worldEvent";
   if (state.pendingCoup) return "coup";
-  if (state.pendingAcquisition) return "acquisition";
   if (getUnrevealedModel(state)) return "reveal";
   if (state.goal.reached && !state.goal.summarySeen) return "goal";
-  if (getPendingFundingOffer(state)) return "funding";
   if (state.ending !== null && !state.endingSeen) return "ending";
   return null;
 }
@@ -62,6 +54,7 @@ export function getBlockingModal(state: GameState): BlockingModal | null {
 export function isPanelUnlocked(state: GameState, panel: PanelId): boolean {
   switch (panel) {
     case "hq":
+    case "inbox":
       return true;
     case "data":
       return (
@@ -81,6 +74,8 @@ export function isPanelUnlocked(state: GameState, panel: PanelId): boolean {
       return state.leaderboardUnlocked;
     case "staff":
       return true;
+    case "research":
+      return state.stats.totalTrained > 0 || state.models.length > 0 || state.research.rp > 0;
     case "funding":
       return (
         state.fundingOffers.length > 0 ||

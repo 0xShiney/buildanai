@@ -1,6 +1,13 @@
 import { COMPETITORS, getCompetitor } from "../data/competitors";
 import { RIVALS } from "../data/m3";
+import { INBOX, INBOX_ADDRESS } from "../data/m5";
 import { enqueueEvent, pushNewsItem, pushNotice } from "./events";
+import {
+  emailAddress,
+  findOpenInboxThread,
+  pushInboxThread,
+  resolveInboxThread,
+} from "./inbox";
 import { addHype } from "./hype";
 import { getHomeRegionId, hasDataCenter } from "./regions";
 import { EPSILON, nextBetween, nextInt, nextRandom } from "./rng";
@@ -161,7 +168,33 @@ function pickPoachTarget(state: GameState): StaffMember | undefined {
   return pool[pool.length - 1];
 }
 
+/** Add the inbox email for a poach attempt. Used on creation and migration. */
+export function pushPoachThread(
+  state: GameState,
+  labName: string,
+  role: string,
+  poach: NonNullable<GameState["pendingPoach"]>,
+): void {
+  if (findOpenInboxThread(state, "poach", poach.id)) return;
+  pushInboxThread(state, {
+    kind: "poach",
+    refId: poach.id,
+    address: emailAddress(state, INBOX_ADDRESS.talent),
+    fromKey: "inbox.sender.recruiter",
+    subjectKey: "inbox.poach.subject",
+    signatureKey: "inbox.signature.recruiter",
+    bodyKey: "inbox.poach.body",
+    params: {
+      lab: labName,
+      roleKey: `staff.role.${role}`,
+      salary: `$${poach.offeredSalary.toLocaleString("en-US")}`,
+    },
+    deadlineDay: poach.expiresAt,
+  });
+}
+
 function doPoach(state: GameState, labId: string, labName: string): boolean {
+  if (state.pendingPoach) return false;
   const target = pickPoachTarget(state);
   if (!target) return false;
   const offeredSalary = Math.round(
@@ -172,10 +205,12 @@ function doPoach(state: GameState, labId: string, labName: string): boolean {
     labId,
     staffId: target.id,
     offeredSalary,
+    expiresAt: state.day + INBOX.actionableDeadlineDays,
   };
   state.nextId += 1;
   state.pendingPoach = poach;
   state.stats.poachAttempts += 1;
+  pushPoachThread(state, labName, target.role, poach);
   pushNotice(state, "warn", "rivals.poach", {
     lab: labName,
     role: target.role,
@@ -298,6 +333,7 @@ export function resolvePoachDraft(state: GameState, matched: boolean): boolean {
   const staff = index >= 0 ? state.staff[index] : undefined;
   state.pendingPoach = null;
 
+  resolveInboxThread(state, "poach", pending.id);
   if (!staff) return true;
   if (matched) {
     staff.salary = pending.offeredSalary;

@@ -6,6 +6,7 @@ import { getMetrics, type Metrics } from "./derived";
 import {
   getDataCenterCost,
   getRackEffectiveCompute,
+  getRackPowerMax,
   getRackRawCompute,
   getRackTemperatureC,
   getRackTotalKW,
@@ -15,6 +16,7 @@ import { getLiveModel } from "./serving";
 import { getRegionAmbientBonus, isDcOffline } from "./world";
 import type {
   DataCenterState,
+  DcMode,
   GameState,
   RackState,
   RegionState,
@@ -55,6 +57,7 @@ export function createDataCenterRack(state: GameState): RackState {
     breakerOn: true,
     breakerTripped: false,
     rackShutdown: false,
+    mode: "auto",
   };
 }
 
@@ -141,11 +144,15 @@ function regionCapacity(
   const dc = region.dataCenter;
   if (!dc) return 0;
   if (isDcOffline(state, region.id)) return 0;
-  return getRackEffectiveCompute(
+  const compute = getRackEffectiveCompute(
+    state,
     dc.rack,
     getCity(region.cityId),
     getRegionAmbientBonus(state, region.id),
   );
+  if (dc.rack.mode === "training") return 0;
+  if (dc.rack.mode === "inference") return compute;
+  return compute * metrics.inferenceShare;
 }
 
 function isRegionRed(
@@ -278,26 +285,26 @@ export function buildDataCenter(
 /** Local rack summary for a data center's UI. */
 export function getDataCenterRackInfo(state: GameState, dc: DataCenterState) {
   const city = getCity(dc.cityId);
+  const ambient = getRegionAmbientBonus(state, dc.regionId);
+  const powerCapacityKW = dc.rack.powerCapacityKW;
+  const totalKW = getRackTotalKW(state, dc.rack);
   return {
     city,
     compute: isDcOffline(state, dc.regionId)
       ? 0
-      : getRackEffectiveCompute(
-          dc.rack,
-          city,
-          getRegionAmbientBonus(state, dc.regionId),
-        ),
+      : getRackEffectiveCompute(state, dc.rack, city, ambient),
     rawCompute: getRackRawCompute(dc.rack),
-    kw: getRackTotalKW(dc.rack),
-    temperatureC: getRackTemperatureC(
-      dc.rack,
-      city,
-      getRegionAmbientBonus(state, dc.regionId),
-    ),
+    kw: totalKW,
+    powerCapacityKW,
+    powerMaxKW: getRackPowerMax(state, dc.regionId),
+    temperatureC: getRackTemperatureC(state, dc.rack, city, ambient),
     cooling: dc.rack.cooling,
     breakerOk: dc.rack.breakerOn && !dc.rack.breakerTripped,
+    breakerTripped: dc.rack.breakerTripped,
+    shutdown: dc.rack.rackShutdown,
     offline: isDcOffline(state, dc.regionId),
     slots: dc.rack.gpus.length,
     totalSlots: REGION_ECONOMY.dcRack.slots,
+    mode: dc.rack.mode as DcMode,
   };
 }

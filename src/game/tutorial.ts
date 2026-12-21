@@ -111,6 +111,18 @@ function onceTriggerMet(state: GameState, step: TutorialStepId): boolean {
         state.stats.enterpriseSigned > 0 ||
         state.lastProspectDay >= 0
       );
+    case "inboxMail":
+      return state.inbox.some(
+        (thread) => thread.kind === "digest" && thread.status === "open",
+      );
+    case "worldInbox":
+      return state.inbox.some((thread) => thread.kind === "worldEvent");
+    case "research":
+      return state.stats.totalTrained > 0;
+    case "firstRp":
+      return state.research.totalRpEarned > 0 || state.research.rp > 0;
+    case "dcMode":
+      return state.regions.some((region) => region.dataCenter !== null);
     default:
       return false;
   }
@@ -130,6 +142,8 @@ function isStepEligible(state: GameState, step: TutorialStepId): boolean {
       return state.ownedDatasets.length > 0;
     case "release":
       return state.models.some((model) => model.status === "trained");
+    case "inboxMail":
+      return state.inbox.some((thread) => thread.status === "open");
     default:
       return false;
   }

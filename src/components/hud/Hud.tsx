@@ -1,6 +1,13 @@
 "use client";
 
-import { HandCoins, Megaphone, Pause, Play, UsersThree } from "@phosphor-icons/react";
+import {
+  EnvelopeSimple,
+  HandCoins,
+  Megaphone,
+  Pause,
+  Play,
+  UsersThree,
+} from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { Button } from "@/components/ui/button";
@@ -15,12 +22,14 @@ import {
   getGrowthMultiplier,
   getMetrics,
   getOfferDaysLeft,
+  getUnreadInboxCount,
   isHypeBubble,
   type Metrics,
   type Speed,
 } from "@/game";
+import { useTweenedNumber } from "@/hooks/useTweenedNumber";
 import { t, type MessageKey } from "@/i18n";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatGameDate, formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useGameStore } from "@/store/useGameStore";
 import { UtilizationBar } from "./UtilizationBar";
@@ -50,7 +59,7 @@ function StatValue({
   return (
     <Mono
       className={cn(
-        "block truncate text-[14px] font-medium leading-tight md:text-[15px]",
+        "block truncate text-[14px] font-medium leading-tight tabular-nums md:text-[15px]",
         danger ? "text-red-400" : "text-foreground",
         className,
       )}
@@ -153,6 +162,13 @@ export function Hud() {
   const setSpeed = useGameStore((state) => state.setSpeed);
   const togglePause = useGameStore((state) => state.togglePause);
   const openFundingOffer = useGameStore((state) => state.openFundingOffer);
+  const togglePanel = useGameStore((state) => state.togglePanel);
+  const locale = useGameStore((state) => state.locale);
+
+  // Tween HUD numbers (~300 ms). Hooks run before the early return.
+  const tweenUsers = useTweenedNumber(game ? game.users : 0);
+  const tweenCash = useTweenedNumber(game ? game.cash : 0);
+  const tweenNet = useTweenedNumber(game ? getMetrics(game).netPerDay : 0);
 
   if (!game) return null;
 
@@ -161,13 +177,37 @@ export function Hud() {
   const runway = runwayText(metrics);
   const lowRunway = runwayDanger(metrics);
   const netText = t("hud.netValue", {
-    value: formatMoney(metrics.netPerDay, { decimals: 2 }),
+    value: formatMoney(tweenNet, { decimals: 2 }),
   });
   const computeDanger =
     metrics.shutdown || !metrics.breakerOk || metrics.throttled;
   const computeText = formatNumber(metrics.effectiveCompute, 1);
-  const usersText = formatNumber(Math.floor(game.users), 0);
-  const cashText = formatMoney(game.cash, { decimals: 0 });
+  const usersText = formatNumber(Math.floor(tweenUsers), 0);
+  const cashText = formatMoney(tweenCash, { decimals: 0 });
+  const dateText = t("hud.date", { date: formatGameDate(game.day, locale) });
+  const unread = getUnreadInboxCount(game);
+  const inboxButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() => togglePanel("inbox")}
+          aria-label={t("hud.inboxAria", { count: unread })}
+          className="relative h-7 gap-1.5 border-border px-2 text-[11px] text-foreground hover:border-primary hover:bg-primary/10"
+        >
+          <EnvelopeSimple size={14} className={unread > 0 ? "text-primary" : "text-muted-foreground"} />
+          {unread > 0 && (
+            <Mono className="text-[11px] font-semibold text-primary">{unread}</Mono>
+          )}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        {t("hud.inboxAria", { count: unread })}
+      </TooltipContent>
+    </Tooltip>
+  );
   const parked = getDeclinedOffers(game)[0];
   const parkedDays = parked ? getOfferDaysLeft(game, parked) : 0;
 
@@ -357,9 +397,10 @@ export function Hud() {
           )}
           {announcementChip}
           {parkedButton}
-          <div className="mr-1 min-w-[34px] text-right">
+          {inboxButton}
+          <div className="mr-1 min-w-[70px] text-right">
             <StatLabel>{t("hud.day")}</StatLabel>
-            <StatValue>{formatNumber(game.day, 0)}</StatValue>
+            <StatValue>{dateText}</StatValue>
           </div>
           <SpeedControl
             speed={speed}
@@ -384,6 +425,7 @@ export function Hud() {
           </p>
           {announcementChip}
           {parkedButton}
+          {inboxButton}
           <SpeedControl
             speed={speed}
             paused={paused}
@@ -434,7 +476,7 @@ export function Hud() {
           </div>
           <div className="min-w-0">
             <StatLabel>{t("hud.day")}</StatLabel>
-            <StatValue>{formatNumber(game.day, 0)}</StatValue>
+            <StatValue>{dateText}</StatValue>
           </div>
           <div
             className="min-w-0"

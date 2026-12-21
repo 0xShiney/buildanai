@@ -1,8 +1,9 @@
 import { BALANCE } from "../data/balance";
 import { getCity } from "../data/cities";
 import { getDataset } from "../data/datasets";
-import { CLOUD_RENTAL, RED_TEAM } from "../data/m3";
+import { CLOUD_RENTAL, RED_TEAM, RIVALS } from "../data/m3";
 import { BUSINESS } from "../data/m4";
+import { RESEARCH } from "../data/research";
 import { getModelTier } from "../data/models";
 import { PLAN_ECONOMY } from "../data/plans";
 import { STAFF_ECONOMY } from "../data/staff";
@@ -18,7 +19,20 @@ import {
 } from "./capability";
 import { getMetrics, getUserCap, type Metrics } from "./derived";
 import { applyEnterpriseDay, processEnterpriseCheck } from "./enterprise";
-import { evaluateFunding, processKpiCheck } from "./funding";
+import {
+  evaluateFunding,
+  expireOfferDraft,
+  processKpiCheck,
+} from "./funding";
+import {
+  processInboxCheck,
+  processMonthlyInbox,
+  processOpportunityCheck,
+} from "./inbox";
+import {
+  getResearchRpPerDay,
+  getSyntheticQualityBonus,
+} from "./research";
 import {
   getPlanTargets,
   isApiUnlocked,
@@ -308,8 +322,9 @@ function completeRun(state: GameState): void {
   const score = computeRunScore(state, run, swing);
   const categoryScores = makeCategoryScores(score, state);
   const userCap = Math.round(getUserCap(score, market));
-  const quality =
+    const quality =
     getDataset(run.datasetId).quality +
+    getSyntheticQualityBonus(state, run.datasetId) +
     (run.dataQualityBonus ?? 0) +
     (run.flywheelBonus ?? 0);
   const gapBase = computeGapBase(
@@ -351,6 +366,11 @@ function completeRun(state: GameState): void {
   state.activeRun = null;
   state.stats.totalTrained += 1;
   state.stats.bestScore = Math.max(state.stats.bestScore, score);
+
+  // Completing a training run grants Research Points: work / 5.
+  const rpGain = tier.work / RESEARCH.rpPerWork;
+  state.research.rp += rpGain;
+  state.research.totalRpEarned += rpGain;
 
   if (
     score + EPSILON >= BALANCE.leaderboard.frontierScore &&
@@ -403,17 +423,9 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
 
   for (let index = 0; index < due.length; index += 1) {
     const event = due[index];
-    // An incident or another blocking dialog freezes the world. Move the
-    // remaining due events to tomorrow so they cannot overwrite the pending
-    // dialog or act while the player is answering it.
-    if (
-      state.pendingIncident ||
-      state.pendingPoach ||
-      state.pendingProspect ||
-      state.world.pendingEvent ||
-      state.pendingCoup ||
-      state.pendingAcquisition
-    ) {
+    // Only critical dialogs freeze the world. Actionable inbox items do not
+    // block time; the remaining due events move to tomorrow.
+    if (state.pendingIncident || state.pendingCoup) {
       for (const rest of due.slice(index)) {
         state.events.push({
           ...rest,
@@ -453,19 +465,25 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
       }
       case "funding_expire": {
         const offer = state.fundingOffers.find((o) => o.id === event.offerId);
-        if (offer && offer.status === "declined") {
-          if (offer.expiresAt !== undefined && state.day >= offer.expiresAt) {
-            offer.status = "expired";
-            offer.expiresAt = undefined;
-            pushNotice(state, "warn", "funding.expired");
-          } else if (offer.expiresAt !== undefined) {
-            enqueueEvent(state, {
-              type: "funding_expire",
-              day: offer.expiresAt,
-              offerId: offer.id,
-            });
+        if (offer && (offer.status === "pending" || offer.status === "declined")) {
+          if (!expireOfferDraft(state, offer.id)) {
+            if (offer.expiresAt !== undefined) {
+              enqueueEvent(state, {
+                type: "funding_expire",
+                day: offer.expiresAt,
+                offerId: offer.id,
+              });
+            }
           }
         }
+        break;
+      }
+      case "inbox_check": {
+        processInboxCheck(state);
+        break;
+      }
+      case "opportunity_check": {
+        processOpportunityCheck(state);
         break;
       }
       case "funding_check": {
@@ -552,7 +570,18 @@ function processEvents(state: GameState): { pausedByDecision: boolean } {
         break;
       }
       case "rival_action": {
-        processRivalAction(state, event.labId);
+        // One global rival cooldown: no two rival actions within 7 days.
+        const readyDay = state.lastRivalActionDay + RIVALS.globalCooldownDays;
+        if (state.day < readyDay) {
+          enqueueEvent(state, {
+            type: "rival_action",
+            labId: event.labId,
+            day: Math.max(state.day + 1, readyDay),
+          });
+          break;
+        }
+        const done = processRivalAction(state, event.labId);
+        if (done) state.lastRivalActionDay = state.day;
         scheduleRivalAction(
           state,
           event.labId,
@@ -575,11 +604,7 @@ export function tick(state: GameState): GameState {
     state.gameOver ||
     state.activeRun?.pendingDecision ||
     state.pendingIncident ||
-    state.pendingPoach ||
-    state.pendingProspect ||
-    state.world.pendingEvent ||
     state.pendingCoup ||
-    state.pendingAcquisition ||
     (state.ending !== null && !state.endingSeen)
   ) {
     return state;
@@ -628,6 +653,17 @@ export function tick(state: GameState): GameState {
 
   // Board auto-pilot from stepping aside: slider at 50%, no announcements.
   if (!pausedByDecision) tickAutopilot(s);
+
+  // Research income: researchers (+1 RP/day each) and university deals.
+  if (!pausedByDecision) {
+    const rpGain = getResearchRpPerDay(s);
+    if (rpGain > EPSILON) {
+      s.research.rp += rpGain;
+      s.research.totalRpEarned += rpGain;
+    }
+    if (s.research.universityDays > 0) s.research.universityDays -= 1;
+    processMonthlyInbox(s);
+  }
 
   // 5. Training progress for today.
   if (!pausedByDecision && s.activeRun && !s.activeRun.pendingDecision) {

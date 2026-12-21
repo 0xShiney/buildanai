@@ -25,7 +25,7 @@ import {
   type ModelId,
 } from "@/game";
 import { t, type MessageKey } from "@/i18n";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatGameDate, formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useGameStore } from "@/store/useGameStore";
 import { AllocationSlider } from "./AllocationSlider";
@@ -52,6 +52,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 export function TrainingPanel() {
   const game = useGameStore((state) => state.game);
+  const locale = useGameStore((state) => state.locale);
   const startTraining = useGameStore((state) => state.startTraining);
   const announceModel = useGameStore((state) => state.announceModel);
   const cancelAnnouncement = useGameStore((state) => state.cancelAnnouncement);
@@ -435,7 +436,7 @@ export function TrainingPanel() {
                   <Mono className="text-[11px] font-medium text-primary">
                     {t("training.announce.active", {
                       model: modelName(game.announcement.modelId),
-                      day: game.announcement.promisedDay,
+                      date: formatGameDate(game.announcement.promisedDay, locale),
                       days: Math.max(0, game.announcement.promisedDay - game.day),
                     })}
                   </Mono>

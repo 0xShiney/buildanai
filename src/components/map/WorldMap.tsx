@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BALANCE } from "@/data/balance";
 import { getCitiesByContinent, getCity } from "@/data/cities";
 import {
   CONTINENT_VIEWS,
@@ -9,9 +8,7 @@ import {
   type ContinentId,
   type MapView,
 } from "@/data/continents";
-import { randomAt } from "@/game";
 import { t } from "@/i18n";
-import { hashString } from "@/game/rng";
 import { cn } from "@/lib/utils";
 import {
   MAP_HEIGHT,
@@ -21,6 +18,7 @@ import {
   getCountryContinent,
   makeProjection,
 } from "@/lib/world";
+import { UsersHeatmap } from "./UsersHeatmap";
 
 export interface RegionPin {
   regionId: string;
@@ -49,11 +47,6 @@ interface WorldMapProps {
   className?: string;
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
-
 function easeInOutCubic(value: number): number {
   return value < 0.5
     ? 4 * value * value * value
@@ -75,10 +68,6 @@ function interpolateView(from: MapView, to: MapView, amount: number): MapView {
 
 function sameView(a: MapView, b: MapView): boolean {
   return a.lon === b.lon && a.lat === b.lat && a.zoom === b.zoom;
-}
-
-function wrapLon(lon: number): number {
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -187,53 +176,6 @@ export function WorldMap({
     return { city, x: point[0], y: point[1] };
   }, [hqCityId, mode, projection]);
 
-  const userDots = useMemo(() => {
-    if (mode !== "game" || !hq || users <= 0 || !showUsers) return [];
-    const seedBase = hashString(hq.city.id);
-    const growth = Math.min(1, Math.sqrt(users / BALANCE.goal.users));
-    const maxRadius = 70 * growth;
-    const total = 110;
-    const count = Math.min(
-      total,
-      Math.max(4, Math.ceil((users / BALANCE.goal.users) * total) + 3),
-    );
-    const dots: Array<Point & { r: number; o: number }> = [];
-    for (let i = 0; i < count; i += 1) {
-      const frac = (i + 0.5) / total;
-      const angle =
-        i * 2.399963229728653 + ((seedBase % 628) / 628) * Math.PI * 2;
-      const jitter = 0.86 + randomAt(seedBase + i, i) * 0.28;
-      const radiusDeg = Math.sqrt(frac) * maxRadius * jitter;
-      const lat = clamp(
-        hq.city.lat + radiusDeg * Math.sin(angle),
-        -60,
-        72,
-      );
-      const lon = wrapLon(
-        hq.city.lon +
-          (radiusDeg * Math.cos(angle)) /
-            Math.max(0.35, Math.cos((hq.city.lat * Math.PI) / 180)),
-      );
-      const point = projection([lon, lat]);
-      if (!point) continue;
-      if (
-        point[0] < 6 ||
-        point[0] > MAP_WIDTH - 6 ||
-        point[1] < 6 ||
-        point[1] > MAP_HEIGHT - 6
-      ) {
-        continue;
-      }
-      dots.push({
-        x: point[0],
-        y: point[1],
-        r: 1.6 + randomAt(seedBase + 31, i + 17) * 1.5,
-        o: 0.45 + randomAt(seedBase + 73, i + 5) * 0.45,
-      });
-    }
-    return dots;
-  }, [hq, mode, projection, showUsers, users]);
-
   const regionPinPoints = useMemo(() => {
     if (mode !== "game" || !regionPins || regionPins.length === 0) return [];
     return regionPins
@@ -297,19 +239,8 @@ export function WorldMap({
         })}
       </g>
 
-      {userDots.length > 0 && (
-        <g aria-hidden="true">
-          {userDots.map((dot, index) => (
-            <circle
-              key={index}
-              cx={dot.x}
-              cy={dot.y}
-              r={dot.r}
-              fill="var(--brand)"
-              fillOpacity={dot.o}
-            />
-          ))}
-        </g>
+      {mode === "game" && showUsers && hq && (
+        <UsersHeatmap city={hq.city} users={users} projection={projection} />
       )}
 
       {pins.length > 0 && (

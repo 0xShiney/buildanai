@@ -11,7 +11,6 @@ import {
   isModelUnlocked,
   lossAtProgress,
   markModelRevealed,
-  releaseModel,
   resolveDecision,
   startTraining,
   tick,
@@ -84,8 +83,9 @@ describe("datasets and pre-run summary", () => {
     const summary = getPreRunSummary(s, "nano", "web");
 
     expect(getScoreBasePart("nano", "web")).toBeCloseTo(17.5, 10);
-    expect(summary.low).toBeCloseTo(14.5, 10);
-    expect(summary.high).toBeCloseTo(20.5, 10);
+    // M5: 100k parameters multiply the score by 0.8 (17.5 × 0.8 = 14 ± 3).
+    expect(summary.low).toBeCloseTo(11, 10);
+    expect(summary.high).toBeCloseTo(17, 10);
     expect(summary.trainingSpeed).toBeCloseTo(1, 10);
     expect(summary.etaDays).toBe(30);
     expect(summary.electricityCost).toBeCloseTo(30 * 0.84, 8);
@@ -336,21 +336,19 @@ describe("compute split and loss curve", () => {
 });
 
 describe("model unlock chain", () => {
-  it("unlocks Small after Nano is released, and Medium after Small is released", () => {
-    let s = withBasicTutorialDone(makeGame(8));
-    const nano = makeModelRecord(s, "nano", "trained", { revealed: true });
-    const small = makeModelRecord(s, "small", "trained", { revealed: true });
-    s = addModel(addModel(s, nano), small);
+  it("unlocks Small and Medium through the parameter research chain", () => {
+    const s = withBasicTutorialDone(makeGame(8));
 
     expect(isModelUnlocked(s, "nano")).toBe(true);
     expect(isModelUnlocked(s, "small")).toBe(false);
     expect(isModelUnlocked(s, "medium")).toBe(false);
 
-    s = releaseModel(s, nano.id);
+    // M5 replaces release-based unlocks with parameter research nodes.
+    s.research.unlocked.push("p1", "p2", "p3");
     expect(isModelUnlocked(s, "small")).toBe(true);
     expect(isModelUnlocked(s, "medium")).toBe(false);
 
-    s = releaseModel(s, small.id);
+    s.research.unlocked.push("p4", "p5");
     expect(isModelUnlocked(s, "medium")).toBe(true);
   });
 });

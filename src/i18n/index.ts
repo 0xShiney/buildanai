@@ -48,3 +48,22 @@ export function t(
 export function noticeText(notice: Pick<Notice, "key" | "params">): string {
   return t(`notice.${notice.key}` as MessageKey, notice.params);
 }
+
+/**
+ * Inbox copy helper. Params whose name ends in "Key" are translated first, so
+ * engine threads can carry names, firms, and round labels without importing i18n.
+ */
+export function inboxT(
+  key: MessageKey,
+  params?: Record<string, string | number>,
+): string {
+  if (!params) return t(key);
+  const resolved: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(params)) {
+    resolved[name] =
+      name.endsWith("Key") && typeof value === "string"
+        ? t(value as MessageKey)
+        : value;
+  }
+  return t(key, resolved);
+}

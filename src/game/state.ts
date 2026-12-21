@@ -4,6 +4,7 @@ import { COMPETITORS } from "../data/competitors";
 import { BOARD, ENTERPRISE, WORLD } from "../data/m4";
 import { PLAN_ECONOMY, getPlan } from "../data/plans";
 import { STAFF_ECONOMY } from "../data/staff";
+import { getCompanyDomain } from "../lib/domain";
 import { scheduleInitialRivalActions } from "./rivals";
 import { createRegions } from "./regions";
 import { normalizeSeed } from "./rng";
@@ -11,7 +12,11 @@ import { generateInitialCandidates } from "./staff";
 import { syncTutorial } from "./tutorial";
 import type { GameState, GameStats, NewGameInput, WorldState } from "./types";
 
-export const GAME_STATE_VERSION = 4;
+export const GAME_STATE_VERSION = 5;
+
+export function createDefaultResearch(): GameState["research"] {
+  return { rp: 0, unlocked: ["p0"], universityDays: 0, totalRpEarned: 0 };
+}
 
 export function cloneState<T>(value: T): T {
   return structuredClone(value);
@@ -110,6 +115,7 @@ export function createNewGameState(input: NewGameInput): GameState {
       name: input.name.trim(),
       logo: { ...input.logo },
       cityId: city.id,
+      domain: getCompanyDomain(input.name.trim()),
     },
     rack: {
       gpus: [],
@@ -119,6 +125,7 @@ export function createNewGameState(input: NewGameInput): GameState {
       breakerOn: true,
       breakerTripped: false,
       rackShutdown: false,
+      mode: "auto",
     },
     ownedDatasets: [],
     activeRun: null,
@@ -146,8 +153,10 @@ export function createNewGameState(input: NewGameInput): GameState {
       { id: 7, day: WORLD.firstDay, type: "world_event" },
       { id: 8, day: ENTERPRISE.checkEveryDays, type: "enterprise_check" },
       { id: 9, day: 2, type: "board_check" },
+      { id: 10, day: 1, type: "inbox_check" },
+      { id: 11, day: 10, type: "opportunity_check" },
     ],
-    nextEventId: 10,
+    nextEventId: 12,
     nextId: 1,
     tutorial: {
       active: null,
@@ -211,6 +220,12 @@ export function createNewGameState(input: NewGameInput): GameState {
     ending: null,
     endingSeen: false,
     mode: "normal",
+    inbox: [],
+    nextInboxId: 1,
+    research: createDefaultResearch(),
+    opportunity: { active: null, lastDay: -15 },
+    lastDemoDay: -14,
+    lastRivalActionDay: -7,
   };
 
   generateInitialCandidates(state);

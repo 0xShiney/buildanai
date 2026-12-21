@@ -1,6 +1,7 @@
 "use client";
 
 import { Buildings, MapPin, X } from "@phosphor-icons/react";
+import { RackSection } from "@/components/hq/RackSection";
 import { Button } from "@/components/ui/button";
 import { Mono } from "@/components/ui/mono";
 import {
@@ -199,6 +200,12 @@ export function RegionPanel() {
               {t("region.noCash", { price })}
             </p>
           )}
+        </div>
+      )}
+
+      {!status.isHome && region.dataCenter !== null && (
+        <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3">
+          <RackSection dcId={region.id} />
         </div>
       )}
     </section>

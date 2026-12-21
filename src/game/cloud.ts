@@ -3,8 +3,20 @@ import { CLOUD_RENTAL } from "../data/m3";
 import type { GameState } from "./types";
 
 function ownedRawCompute(state: GameState): number {
-  return state.rack.gpus.reduce(
-    (sum, gpu) => (gpu.enabled ? sum + getGpuTier(gpu.tier).compute : sum),
+  const racks = [
+    state.rack,
+    ...state.regions
+      .map((region) => region.dataCenter?.rack)
+      .filter((rack): rack is NonNullable<typeof rack> => Boolean(rack)),
+  ];
+  return racks.reduce(
+    (sum, rack) =>
+      sum +
+      rack.gpus.reduce(
+        (rackSum, gpu) =>
+          gpu.enabled ? rackSum + getGpuTier(gpu.tier).compute : rackSum,
+        0,
+      ),
     0,
   );
 }

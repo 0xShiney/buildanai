@@ -213,7 +213,7 @@ describe("M3 save migration", () => {
 
     const s = migrated!;
     expect(s.version).toBe(GAME_STATE_VERSION);
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
 
     // M4 defaults: founder keeps full equity, board starts neutral, no PPA.
     expect(s.equity).toBe(1);
@@ -360,7 +360,7 @@ describe("M3 save migration", () => {
     expect(JSON.stringify(raw)).toBe(snapshot);
 
     const s = migrated!;
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
     expect(s.day).toBe(20);
     expect(s.equity).toBe(1);
     expect(s.boardTrust).toBe(50);
@@ -447,7 +447,7 @@ describe("M3 save migration", () => {
     expect(migrateGameState("save")).toBeNull();
     expect(migrateGameState({})).toBeNull();
     expect(migrateGameState({ version: 0 })).toBeNull();
-    expect(migrateGameState({ version: 5 })).toBeNull();
+    expect(migrateGameState({ version: 6 })).toBeNull();
 
     const current = fork(makeGame(3));
     expect(migrateGameState(current)).toBe(current);
@@ -456,14 +456,14 @@ describe("M3 save migration", () => {
     expect(migrateGameState(copy)).toBe(copy);
   });
 
-  it("new games start on version 4 with M4 defaults and queue jobs", () => {
+  it("new games start on version 5 with M4 and M5 defaults and queue jobs", () => {
     const s = createNewGameState({
       name: "Fresh Labs",
       logo: { shape: "circle", icon: "cpu", color: "#FF6B35" },
       cityId: "jakarta",
       seed: 4,
     });
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
     expect(s.equity).toBe(1);
     expect(s.boardTrust).toBe(50);
     expect(s.stage).toBe("garage");

@@ -1,4 +1,5 @@
 import { BOARD, ENTERPRISE, FUNDING_ROUNDS } from "../data/m4";
+import { INBOX, INBOX_ADDRESS } from "../data/m5";
 import { getMetrics } from "./derived";
 import {
   enqueueEvent,
@@ -6,6 +7,12 @@ import {
   pushNotice,
   roundMoney,
 } from "./events";
+import {
+  emailAddress,
+  findOpenInboxThread,
+  pushInboxThread,
+  resolveInboxThread,
+} from "./inbox";
 import {
   computeKpiTarget,
   getCurrentRound,
@@ -32,6 +39,29 @@ export function canTriggerCoup(state: GameState): boolean {
   );
 }
 
+export function pushAcquisitionThread(
+  state: GameState,
+  offer: NonNullable<GameState["pendingAcquisition"]>,
+): void {
+  if (findOpenInboxThread(state, "acquisition", offer.id)) return;
+  pushInboxThread(state, {
+    kind: "acquisition",
+    refId: offer.id,
+    address: emailAddress(state, INBOX_ADDRESS.deals),
+    fromKey: "inbox.sender.acquirer",
+    subjectKey: "inbox.acquisition.subject",
+    signatureKey: "inbox.signature.acquirer",
+    bodyKey: offer.forced
+      ? "inbox.acquisition.bodyForced"
+      : "inbox.acquisition.body",
+    params: {
+      amount: `$${Math.round(offer.amount).toLocaleString("en-US")}`,
+      days: INBOX.actionableDeadlineDays,
+    },
+    deadlineDay: offer.expiresAt,
+  });
+}
+
 /** Forced acquisition offer only: post-coup loss or a missed board promise. */
 export function forceAcquisition(state: GameState): void {
   const valuation = getValuation(state);
@@ -41,15 +71,18 @@ export function forceAcquisition(state: GameState): void {
       valuation * BOARD.acquisition.forcedValuationFactor + state.cash,
     ),
   );
-  state.pendingAcquisition = {
+  const offer = {
     id: `acq-${state.nextId}`,
     amount,
     forced: true,
+    expiresAt: state.day + INBOX.actionableDeadlineDays,
   };
+  state.pendingAcquisition = offer;
   state.nextId += 1;
   state.lastAcquisitionDay = state.day;
   state.stats.acquisitionsOffered += 1;
   pushNotice(state, "warn", "acquisition.offer", { amount });
+  pushAcquisitionThread(state, offer);
 }
 
 /** Hard KPI for the board promise: double the usual target in 60 days. */
@@ -82,10 +115,6 @@ export function processBoardCheck(state: GameState): void {
   const busy =
     state.pendingCoup !== null ||
     state.pendingIncident !== null ||
-    state.pendingPoach !== null ||
-    state.pendingProspect !== null ||
-    state.world.pendingEvent !== null ||
-    state.pendingAcquisition !== null ||
     Boolean(state.activeRun?.pendingDecision);
 
   if (!busy) {
@@ -112,15 +141,18 @@ export function processBoardCheck(state: GameState): void {
           BOARD.acquisition.minAmount,
           Math.round(valuation * BOARD.acquisition.valuationFactor + state.cash),
         );
-        state.pendingAcquisition = {
+        const offer = {
           id: `acq-${state.nextId}`,
           amount,
           forced: false,
+          expiresAt: state.day + INBOX.actionableDeadlineDays,
         };
+        state.pendingAcquisition = offer;
         state.nextId += 1;
         state.lastAcquisitionDay = state.day;
         state.stats.acquisitionsOffered += 1;
         pushNotice(state, "warn", "acquisition.offer", { amount });
+        pushAcquisitionThread(state, offer);
       }
     }
   }
@@ -197,6 +229,7 @@ function acceptAcquisitionDraft(state: GameState): boolean {
   state.ending = "safe";
   state.endingSeen = false;
   pushNotice(state, "info", "acquisition.accepted", { amount: offer.amount });
+  resolveInboxThread(state, "acquisition", offer.id);
   return true;
 }
 
@@ -206,6 +239,7 @@ function declineAcquisitionDraft(state: GameState): boolean {
   state.pendingAcquisition = null;
   state.lastAcquisitionDay = state.day;
   pushNotice(state, "info", "acquisition.refused");
+  resolveInboxThread(state, "acquisition", offer.id);
   return true;
 }
 

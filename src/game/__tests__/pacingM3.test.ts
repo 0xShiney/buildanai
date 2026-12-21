@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { BALANCE } from "../../data/balance";
 import {
-  acceptOffer,
   acquireDataset,
   announceModel,
   buyDataCenter,
   buyGpu,
   cancelCloud,
-  declineAcquisition,
   dismissEnding,
   dismissGoalSummary,
   distillModel,
   getBlockingModal,
-  getPendingFundingOffer,
   getUnrevealedModel,
   hireCandidate,
   installGpu,
@@ -22,10 +19,7 @@ import {
   rentCloud,
   resolveCoup,
   resolveDecision,
-  resolvePoach,
-  resolveProspect,
   respondIncident,
-  respondWorldEvent,
   runDemoDay,
   runTeaser,
   setBreaker,
@@ -39,14 +33,34 @@ import {
   upgradePower,
   type GameState,
 } from "../index";
-import { makeGame } from "./testUtils";
+import { makeGame, pumpInbox } from "./testUtils";
 
 const MAX_WAIT_SECONDS_AT_1X = 60;
 const MAX_WAIT_DAYS = MAX_WAIT_SECONDS_AT_1X / BALANCE.daySecondsAt1x;
 
+const M3_POLICY = {
+  funding: "accept",
+  prospect: "decline",
+  poach: (state: GameState, pending: { offeredSalary: number }) =>
+    state.cash >= Math.max(6_000, pending.offeredSalary * 14),
+  worldEvent: (state: GameState, event: { type: string; fine?: number }) =>
+    event.type === "dataLawsuit"
+      ? state.cash >= (event.fine ?? 0)
+        ? ("settle" as const)
+        : ("fight" as const)
+      : event.type === "gridOutage"
+        ? ("sacrificeFree" as const)
+        : ("rideOut" as const),
+  acquisition: "decline",
+  opportunity: "auto",
+  research: "spine",
+  skipNewTips: true,
+} satisfies import("./testUtils").InboxPolicy;
+
 function clearModals(state: GameState): GameState {
   let s = state;
   for (let guard = 0; guard < 800; guard += 1) {
+    s = pumpInbox(s, M3_POLICY);
     const modal = getBlockingModal(s);
     if (!modal) return s;
     if (modal === "decision") {
@@ -57,33 +71,12 @@ function clearModals(state: GameState): GameState {
       );
     } else if (modal === "reveal") {
       s = markModelRevealed(s, getUnrevealedModel(s)!.id);
-    } else if (modal === "funding") {
-      s = acceptOffer(s, getPendingFundingOffer(s)!.id);
     } else if (modal === "goal") {
       s = dismissGoalSummary(s);
     } else if (modal === "incident") {
       s = respondIncident(s, s.cash >= 4_000 ? "postmortem" : "deny");
-    } else if (modal === "poach") {
-      // Match when cash can carry the raise, otherwise let them go.
-      s = resolvePoach(s, s.cash >= 6_000);
-    } else if (modal === "worldEvent") {
-      const event = s.world.pendingEvent!;
-      s = respondWorldEvent(
-        s,
-        event.type === "dataLawsuit"
-          ? s.cash >= (event.fine ?? 0)
-            ? "settle"
-            : "fight"
-          : event.type === "gridOutage"
-            ? "sacrificeFree"
-            : "rideOut",
-      );
-    } else if (modal === "prospect") {
-      s = resolveProspect(s, "decline", false);
     } else if (modal === "coup") {
       s = resolveCoup(s, "stepAside");
-    } else if (modal === "acquisition") {
-      s = declineAcquisition(s);
     } else if (modal === "ending") {
       s = dismissEnding(s);
     } else {
@@ -209,7 +202,11 @@ describe("M3 pacing playtest", () => {
     s = cancelCloud(s);
     observe(s);
 
-    // Second release: Small on curated, keep a mini for Free.
+    // Second release: Small on curated, keep a mini for Free. M5 gates Small
+    // behind research p3; simulate the RP from early runs so this M3 pacing
+    // test stays focused on M3 systems.
+    s.research.rp += 200;
+    s = pumpInbox(s, M3_POLICY);
     s = acquireDataset(s, "curated");
     if (s.cash >= 2_000) s = runDemoDay(s);
     s = announceModel(s, "small", "curated", 30);

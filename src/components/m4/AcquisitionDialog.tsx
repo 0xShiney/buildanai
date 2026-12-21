@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  BlockingDialogContent,
+  ActionDialogContent,
   DialogEyebrow,
 } from "@/components/ui/blocking-dialog";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { formatMoney } from "@/lib/format";
 import { useGameStore } from "@/store/useGameStore";
 
 /** Acquisition soft-lose: accept, cash out, and keep playing as a sandbox. */
-export function AcquisitionDialog() {
+export function AcquisitionDialog({ onClose }: { onClose: () => void }) {
   const game = useGameStore((state) => state.game);
   const accept = useGameStore((state) => state.acceptAcquisition);
   const decline = useGameStore((state) => state.declineAcquisition);
@@ -24,8 +24,13 @@ export function AcquisitionDialog() {
   if (!game || !offer) return null;
 
   return (
-    <Dialog open onOpenChange={() => {}}>
-      <BlockingDialogContent>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ActionDialogContent>
         <div className="p-5 sm:p-6">
           <DialogEyebrow>{t("acquisition.eyebrow")}</DialogEyebrow>
           <DialogTitle className="mt-2 text-lg font-semibold leading-tight tracking-tight">
@@ -60,7 +65,7 @@ export function AcquisitionDialog() {
             </Button>
           </div>
         </div>
-      </BlockingDialogContent>
+      </ActionDialogContent>
     </Dialog>
   );
 }

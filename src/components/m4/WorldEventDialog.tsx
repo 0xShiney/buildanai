@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  BlockingDialogContent,
+  ActionDialogContent,
   DialogEyebrow,
 } from "@/components/ui/blocking-dialog";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ const BUTTONS: Record<
 };
 
 /** Response dialog for each world event. No event fires without a choice. */
-export function WorldEventDialog() {
+export function WorldEventDialog({ onClose }: { onClose: () => void }) {
   const game = useGameStore((state) => state.game);
   const respond = useGameStore((state) => state.respondWorldEvent);
 
@@ -90,8 +90,13 @@ export function WorldEventDialog() {
   ];
 
   return (
-    <Dialog open onOpenChange={() => {}}>
-      <BlockingDialogContent>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <ActionDialogContent>
         <div className="p-5 sm:p-6">
           <DialogEyebrow>{t("world.eyebrow")}</DialogEyebrow>
           <DialogTitle className="mt-2 text-lg font-semibold leading-tight tracking-tight">
@@ -136,7 +141,7 @@ export function WorldEventDialog() {
             ))}
           </div>
         </div>
-      </BlockingDialogContent>
+      </ActionDialogContent>
     </Dialog>
   );
 }

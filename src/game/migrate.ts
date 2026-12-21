@@ -1,16 +1,30 @@
 import { BALANCE } from "../data/balance";
-import { COMPETITORS } from "../data/competitors";
-import { BOARD, ENTERPRISE, FUNDING_ROUNDS, WORLD } from "../data/m4";
+import { COMPETITORS, getCompetitor } from "../data/competitors";
+import { BOARD, ENTERPRISE, FUNDING, FUNDING_ROUNDS, WORLD } from "../data/m4";
+import { RIVALS } from "../data/m3";
+import { INBOX } from "../data/m5";
+import { getModelTier, MODEL_IDS } from "../data/models";
 import { PLAN_ECONOMY, getPlan } from "../data/plans";
+import {
+  getTierResearchNode,
+  RESEARCH,
+  RESEARCH_NODES,
+  type ResearchNodeId,
+} from "../data/research";
 import { STAFF_ECONOMY } from "../data/staff";
 import { TUTORIAL_STEPS } from "../data/tutorial";
+import { getCompanyDomain } from "../lib/domain";
+import { pushAcquisitionThread } from "./board";
+import { pushProspectThread } from "./enterprise";
+import { ensureFundingThread } from "./funding";
 import { createCompetitorScores } from "./leaderboard";
 import { createRegions } from "./regions";
-import { nextRivalDelay } from "./rivals";
+import { nextRivalDelay, pushPoachThread } from "./rivals";
 import { EPSILON } from "./rng";
 import { generateInitialCandidates } from "./staff";
 import { getStageScore } from "./stages";
 import { STAGES } from "../data/m4";
+import { pushWorldEventThread } from "./world";
 import {
   createDefaultPlans,
   createDefaultStats,
@@ -52,7 +66,12 @@ export function migrateGameState(raw: unknown): GameState | null {
   if (!raw || typeof raw !== "object") return null;
   const input = raw as { version?: number };
   if (input.version === GAME_STATE_VERSION) return raw as GameState;
-  if (input.version !== 1 && input.version !== 2 && input.version !== 3) {
+  if (
+    input.version !== 1 &&
+    input.version !== 2 &&
+    input.version !== 3 &&
+    input.version !== 4
+  ) {
     return null;
   }
 
@@ -276,6 +295,45 @@ export function migrateGameState(raw: unknown): GameState | null {
     outages: Array.isArray(oldWorld.outages) ? oldWorld.outages : [],
     pendingEvent: oldWorld.pendingEvent ?? null,
   };
+  // Research must exist before the stage check reads metrics (M5).
+  if (!s.research || !Array.isArray(s.research.unlocked)) {
+    const unlocked = new Set<ResearchNodeId>(["p0"]);
+    // Auto-unlock the parameter node for the best released tier, and its chain.
+    let bestTierIndex = 0;
+    for (const tierId of MODEL_IDS) {
+      const index = MODEL_IDS.indexOf(tierId);
+      if (index <= bestTierIndex) continue;
+      if (s.models.some((model) => model.tierId === tierId && model.status !== "trained")) {
+        bestTierIndex = index;
+      }
+    }
+    const targetNode = getTierResearchNode(MODEL_IDS[bestTierIndex]) ?? "p0";
+    for (const node of RESEARCH_NODES) {
+      if (node.branch !== "parameters") continue;
+      unlocked.add(node.id);
+      if (node.id === targetNode) break;
+    }
+    // Retroactive RP: trained work / 5 + researchers × days.
+    let rp = 0;
+    for (const model of s.models) {
+      rp += getModelTier(model.tierId).work / RESEARCH.rpPerWork;
+    }
+    const researchers = s.staff.filter((m) => m.role === "researcher").length;
+    rp += researchers * s.day;
+    const total = Math.floor(rp);
+    s.research = {
+      rp: total,
+      unlocked: [...unlocked],
+      universityDays: 0,
+      totalRpEarned: total,
+    };
+  }
+  if (!s.research.unlocked.includes("p0")) s.research.unlocked.unshift("p0");
+  if (typeof s.research.universityDays !== "number") s.research.universityDays = 0;
+  if (typeof s.research.totalRpEarned !== "number") {
+    s.research.totalRpEarned = s.research.rp;
+  }
+
   s.ppaStatus =
     s.ppaStatus === "building" || s.ppaStatus === "active"
       ? s.ppaStatus
@@ -301,6 +359,82 @@ export function migrateGameState(raw: unknown): GameState | null {
   if (s.ending === undefined) s.ending = null;
   if (typeof s.endingSeen !== "boolean") s.endingSeen = false;
   if (s.mode !== "sandbox") s.mode = "normal";
+
+  // --- M5 fields -----------------------------------------------------------
+  if (!s.company.domain) s.company.domain = getCompanyDomain(s.company.name);
+  if (!s.rack.mode) s.rack.mode = "auto";
+  for (const region of s.regions ?? []) {
+    if (region.dataCenter && !region.dataCenter.rack.mode) {
+      region.dataCenter.rack.mode = "auto";
+    }
+  }
+  s.inbox = Array.isArray(s.inbox) ? s.inbox : [];
+  if (typeof s.nextInboxId !== "number") {
+    s.nextInboxId =
+      Math.max(
+        0,
+        ...s.inbox.map((thread) => Number(String(thread.id).replace(/\D/g, "")) || 0),
+      ) + 1;
+  }
+  if (!s.opportunity || typeof s.opportunity !== "object") {
+    s.opportunity = { active: null, lastDay: s.day - INBOX.opportunityGapDays };
+  }
+  if (typeof s.lastDemoDay !== "number") {
+    s.lastDemoDay = s.day - INBOX.demoDayCooldownDays;
+  }
+  if (typeof s.lastRivalActionDay !== "number") {
+    s.lastRivalActionDay = s.day - RIVALS.globalCooldownDays;
+  }
+
+  addEventIfMissing(s, "inbox_check", { type: "inbox_check", day: s.day + 1 });
+  addEventIfMissing(s, "opportunity_check", {
+    type: "opportunity_check",
+    day: s.day + INBOX.actionableDeadlineDays,
+  });
+
+  // Pending M4 modals become actionable inbox threads.
+  for (const offer of s.fundingOffers) {
+    if (offer.status !== "pending" && offer.status !== "declined") continue;
+    if (offer.expiresAt === undefined) {
+      offer.expiresAt = s.day + FUNDING.offerExpiryDays;
+    }
+    ensureFundingThread(s, offer);
+    const hasExpire = s.events.some(
+      (event) => event.type === "funding_expire" && event.offerId === offer.id,
+    );
+    if (!hasExpire) {
+      addEvent(s, { type: "funding_expire", day: offer.expiresAt, offerId: offer.id });
+    }
+  }
+  if (s.pendingProspect) {
+    if (s.pendingProspect.expiresAt === undefined) {
+      s.pendingProspect.expiresAt = s.day + INBOX.actionableDeadlineDays;
+    }
+    pushProspectThread(s, s.pendingProspect);
+  }
+  if (s.pendingPoach) {
+    if (s.pendingPoach.expiresAt === undefined) {
+      s.pendingPoach.expiresAt = s.day + INBOX.actionableDeadlineDays;
+    }
+    const staff = s.staff.find((m) => m.id === s.pendingPoach?.staffId);
+    const lab = getCompetitor(s.pendingPoach.labId)?.name ?? s.pendingPoach.labId;
+    pushPoachThread(s, lab, staff?.role ?? "researcher", s.pendingPoach);
+  }
+  if (s.world.pendingEvent) {
+    if (s.world.pendingEvent.expiresAt === undefined) {
+      s.world.pendingEvent.expiresAt = s.day + INBOX.actionableDeadlineDays;
+    }
+    pushWorldEventThread(s, s.world.pendingEvent);
+  }
+  if (s.pendingAcquisition) {
+    if (s.pendingAcquisition.expiresAt === undefined) {
+      s.pendingAcquisition.expiresAt = s.day + INBOX.actionableDeadlineDays;
+    }
+    pushAcquisitionThread(s, s.pendingAcquisition);
+  }
+
+  s.events.sort((a, b) => a.day - b.day || a.id - b.id);
+  s.nextEventId = Math.max(1, ...s.events.map((event) => event.id + 1));
   s.version = GAME_STATE_VERSION;
 
   return s;

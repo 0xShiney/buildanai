@@ -22,7 +22,7 @@ import {
   type PlanLine,
 } from "@/game";
 import { t, type MessageKey } from "@/i18n";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatGameDate, formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useGameStore } from "@/store/useGameStore";
 
@@ -125,6 +125,7 @@ function lockReason(game: ReturnType<typeof useGameStore.getState>["game"], plan
 
 export function PricingPanel() {
   const game = useGameStore((state) => state.game);
+  const locale = useGameStore((state) => state.locale);
   const runTeaser = useGameStore((state) => state.runTeaser);
   const runDemoDay = useGameStore((state) => state.runDemoDay);
   const cancelAnnouncement = useGameStore((state) => state.cancelAnnouncement);
@@ -428,7 +429,7 @@ export function PricingPanel() {
                   <span className="truncate">
                     {t("hype.announcementValue", {
                       model: announcementName,
-                      day: announcement.promisedDay,
+                      date: formatGameDate(announcement.promisedDay, locale),
                     })}
                   </span>
                 </p>

@@ -6,7 +6,7 @@ import { RIVALS } from "@/data/m3";
 import { WORLD } from "@/data/m4";
 import type { NewsItem } from "@/game";
 import { t, type MessageKey } from "@/i18n";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatGameDate, formatMoney, formatNumber } from "@/lib/format";
 import { useGameStore } from "@/store/useGameStore";
 
 export function getNewsText(item: NewsItem): string {
@@ -90,6 +90,7 @@ export function getNewsText(item: NewsItem): string {
 export function NewsFeed() {
   const game = useGameStore((state) => state.game);
   const openNews = useGameStore((state) => state.openNews);
+  const locale = useGameStore((state) => state.locale);
 
   if (!game) return null;
   const items = [...game.news].reverse().slice(0, 8);
@@ -125,7 +126,7 @@ export function NewsFeed() {
                   {text}
                 </span>
                 <span className="text-[9px] uppercase tracking-wider text-muted-foreground">
-                  {t("news.day", { day: item.day })} · {t("news.hook")}
+                  {formatGameDate(item.day, locale)} · {t("news.hook")}
                 </span>
               </button>
             );

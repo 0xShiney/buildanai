@@ -1,7 +1,7 @@
 import { getCity } from "../data/cities";
 import { PPA, STAGES } from "../data/m4";
-import { getGpuTier } from "../data/gpus";
-import { getPurchasedDataCenters } from "./infrastructure";
+import { getPurchasedDataCenters, getRackTotalKW } from "./infrastructure";
+import { getPueFactor } from "./research";
 import type { GameState } from "./types";
 
 /** Nuclear PPA: cheap power for every owned rack once the build is done. */
@@ -37,13 +37,11 @@ export function getPowerBill(state: GameState): { current: number; withPpa: numb
   let current = 0;
   let withPpa = 0;
   for (const { rack, cityId } of racks) {
-    const kw = rack.gpus.reduce(
-      (sum, gpu) => (gpu.enabled ? sum + getGpuTier(gpu.tier).kw : sum),
-      0,
-    );
+    const kw = getRackTotalKW(state, rack);
     const tariff = getCity(cityId).tariff;
-    current += kw * 24 * tariff;
-    withPpa += kw * 24 * tariff * PPA.tariffFactor;
+    const pue = getPueFactor(state);
+    current += kw * 24 * tariff * pue;
+    withPpa += kw * 24 * tariff * pue * PPA.tariffFactor;
   }
   return { current, withPpa };
 }

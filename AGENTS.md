@@ -1,3 +1,5 @@
+Read `GDD.md` first: it is the design source of truth. Work only on the explicitly requested scope. All balance numbers live in `src/data/`, all formulas in `src/game/`, all UI copy in `src/i18n/` (en and id keys must stay in parity). Write every design decision back into `GDD.md`'s changelog, never leave it in chat.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

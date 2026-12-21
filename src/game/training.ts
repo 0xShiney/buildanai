@@ -6,6 +6,13 @@ import { getMetrics, getProjectedTrainingSpeed } from "./derived";
 import { getFlywheelBonus } from "./flywheel";
 import { EPSILON, hashString, nextInt, randomAt } from "./rng";
 import {
+  getParamsMultiplier,
+  getReasoningBonus,
+  getSyntheticQualityBonus,
+  getTechScoreBonus,
+  getTrainingSpeedResearchMult,
+} from "./research";
+import {
   getBenchmarkHackerCount,
   getDataQualityBonus,
   getMlSpeedBonus,
@@ -46,15 +53,23 @@ export function getResearcherMultiplier(researcherBonus: number): number {
 function getProjectedScoreRange(
   modelId: ModelId,
   datasetId: DatasetId,
-  options: { qualityBonus?: number; researcherBonus?: number; hackerBonus?: number } = {},
+  options: {
+    qualityBonus?: number;
+    researcherBonus?: number;
+    hackerBonus?: number;
+    paramsMult?: number;
+    techBonus?: number;
+  } = {},
 ): { low: number; high: number } {
   const base =
     getScoreBasePart(modelId, datasetId, options.qualityBonus ?? 0) *
-    getResearcherMultiplier(options.researcherBonus ?? 0);
+    getResearcherMultiplier(options.researcherBonus ?? 0) *
+    (options.paramsMult ?? 1);
   const hacker = options.hackerBonus ?? 0;
+  const tech = options.techBonus ?? 0;
   return {
-    low: round1(Math.max(0.5, base + hacker - BALANCE.training.randomScoreSwing)),
-    high: round1(base + hacker + BALANCE.training.randomScoreSwing),
+    low: round1(Math.max(0.5, base + hacker + tech - BALANCE.training.randomScoreSwing)),
+    high: round1(base + hacker + tech + BALANCE.training.randomScoreSwing),
   };
 }
 
@@ -89,11 +104,14 @@ export function getPreRunSummary(
   const metrics = getMetrics(state);
   const dataQualityBonus = getDataQualityBonus(state);
   const flywheelBonus = getFlywheelBonus(state);
-  const quality = dataset.quality + dataQualityBonus + flywheelBonus;
+  const syntheticBonus = getSyntheticQualityBonus(state, datasetId);
+  const quality = dataset.quality + syntheticBonus + dataQualityBonus + flywheelBonus;
   const range = getProjectedScoreRange(modelId, datasetId, {
-    qualityBonus: dataQualityBonus + flywheelBonus,
+    qualityBonus: syntheticBonus + dataQualityBonus + flywheelBonus,
     researcherBonus: getResearcherBonus(state),
     hackerBonus: getBenchmarkHackerCount(state) * RED_TEAM.hackerScoreBonus,
+    paramsMult: getParamsMultiplier(state),
+    techBonus: getTechScoreBonus(state),
   });
   const trainingSpeed = getProjectedTrainingSpeed(state);
   const etaDays = getEtaDays(tier.work, trainingSpeed);
@@ -137,22 +155,25 @@ export function getAllocationProjection(
 ): AllocationProjection {
   const metrics = getMetrics(state);
   const clamped = Math.min(100, Math.max(0, sharePct));
-  const trainingShare = metrics.isTraining
-    ? metrics.liveModel
-      ? clamped / 100
-      : 1
+  const live = Boolean(metrics.liveModel);
+  const trainingShare = metrics.isTraining ? (live ? clamped / 100 : 1) : 0;
+  const inferenceShare = live ? (metrics.isTraining ? 1 - trainingShare : 1) : 0;
+  const scale =
+    metrics.effectiveCompute > EPSILON
+      ? Math.max(0, metrics.effectiveCompute - metrics.reservedCompute) /
+        metrics.effectiveCompute
+      : 0;
+  const auto = metrics.autoCompute * scale;
+  const trainMode = metrics.trainingModeCompute * scale;
+  const inferMode = metrics.inferenceModeCompute * scale;
+  const speedMult =
+    (1 + getMlSpeedBonus(state)) * getTrainingSpeedResearchMult(state);
+  const trainingCompute = metrics.isTraining
+    ? (trainMode + auto * trainingShare) * speedMult
     : 0;
-  const inferenceShare = metrics.liveModel
-    ? metrics.isTraining
-      ? 1 - trainingShare
-      : 1
+  const inferenceCompute = live
+    ? Math.max(0, inferMode + auto * inferenceShare - metrics.drain)
     : 0;
-  const trainingCompute =
-    metrics.effectiveCompute * trainingShare * (1 + getMlSpeedBonus(state));
-  const inferenceCompute = Math.max(
-    0,
-    metrics.effectiveCompute * inferenceShare - metrics.drain,
-  );
   const remaining = state.activeRun
     ? Math.max(0, state.activeRun.workTotal - state.activeRun.workDone)
     : 0;
@@ -250,7 +271,7 @@ export function makeCategoryScores(
   return {
     chat: round1(Math.max(0, score + chat)),
     code: round1(Math.max(0, score + code)),
-    reasoning: round1(Math.max(0, score + reasoning)),
+    reasoning: round1(Math.max(0, score + reasoning + getReasoningBonus(state))),
   };
 }
 
@@ -261,21 +282,35 @@ export function computeFinalScore(
     "modelId" | "datasetId" | "scoreModifier" | "dataQualityBonus" | "flywheelBonus"
   >,
   swing: number,
-  options: { researcherBonus?: number; hackerBonus?: number } = {},
+  options: {
+    researcherBonus?: number;
+    hackerBonus?: number;
+    paramsMult?: number;
+    techBonus?: number;
+    datasetQualityBonus?: number;
+  } = {},
 ): number {
-  const qualityBonus = (run.dataQualityBonus ?? 0) + (run.flywheelBonus ?? 0);
+  const qualityBonus =
+    (run.dataQualityBonus ?? 0) +
+    (run.flywheelBonus ?? 0) +
+    (options.datasetQualityBonus ?? 0);
   const base = getScoreBasePart(run.modelId, run.datasetId, qualityBonus);
   const raw =
     (base + run.scoreModifier + swing) *
-      getResearcherMultiplier(options.researcherBonus ?? 0) +
-    (options.hackerBonus ?? 0);
+      getResearcherMultiplier(options.researcherBonus ?? 0) *
+      (options.paramsMult ?? 1) +
+    (options.hackerBonus ?? 0) +
+    (options.techBonus ?? 0);
   return round1(Math.max(0.5, raw));
 }
 
-/** Final score for a run completed by `state`, including staff effects. */
+/** Final score for a run completed by `state`, including staff and research. */
 export function computeRunScore(state: GameState, run: TrainingRun, swing: number): number {
   return computeFinalScore(run, swing, {
     researcherBonus: getResearcherBonus(state),
     hackerBonus: getBenchmarkHackerCount(state) * RED_TEAM.hackerScoreBonus,
+    paramsMult: getParamsMultiplier(state),
+    techBonus: getTechScoreBonus(state),
+    datasetQualityBonus: getSyntheticQualityBonus(state, run.datasetId),
   });
 }

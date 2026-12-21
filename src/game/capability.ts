@@ -1,6 +1,7 @@
 import { RED_TEAM } from "../data/m3";
 import { getModelTier } from "../data/models";
 import { pushNotice, roundMoney } from "./events";
+import { RESEARCH } from "../data/research";
 import { cloneState } from "./state";
 import { syncTutorial } from "./tutorial";
 import { getBenchmarkHackerCount, getSafetyStaffCount } from "./staff";
@@ -96,6 +97,8 @@ export function redTeamEval(state: GameState, modelId: string): GameState {
   target.trueCapabilityRevealed = true;
   refreshCapability(target);
   s.stats.redTeamEvals += 1;
+  s.research.rp += RESEARCH.rpRedTeam;
+  s.research.totalRpEarned += RESEARCH.rpRedTeam;
   pushNotice(s, "good", "redteam.done", {
     cost,
     gap: target.gap ?? 0,
